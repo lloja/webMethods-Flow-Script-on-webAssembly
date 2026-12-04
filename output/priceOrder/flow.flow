@@ -1,0 +1,146 @@
+interface Common
+
+service priceOrder (
+    input {
+        String[] prices;
+        String taxRate;
+    }
+    output {
+        String subtotal;
+        String tax;
+        String total;
+    }
+) {
+    INVOKE pub.math:addFloatList {
+        input {
+            mapSource {
+                String[] prices;
+            }
+            mapTarget {
+                String[] numList;
+            }
+            copy prices -> numList;
+        }
+        output {
+            mapSource {
+                String `value`;
+            }
+            mapTarget {
+                String subtotal;
+            }
+            copy `value` -> subtotal;
+        }
+    }
+    MAP {
+        mapSource {
+            String[] numList;
+            String `value`;
+        }
+        drop numList;
+        drop `value`;
+    }
+    INVOKE pub.math:multiplyFloats {
+        input {
+            mapSource {
+                String subtotal;
+                String taxRate;
+            }
+            mapTarget {
+                String num1;
+                String num2;
+            }
+            copy subtotal -> num1;
+            copy taxRate -> num2;
+        }
+        output {
+            mapSource {
+                String `value`;
+            }
+            mapTarget {
+                String rawTax;
+            }
+            copy `value` -> rawTax;
+        }
+    }
+    MAP {
+        mapSource {
+            String num1;
+            String num2;
+            String `value`;
+        }
+        drop num1;
+        drop num2;
+        drop `value`;
+    }
+    INVOKE pub.math:roundNumber {
+        input {
+            mapSource {
+                String rawTax;
+            }
+            mapTarget {
+                String num;
+                String numberOfDigits;
+                String roundingMode;
+            }
+            copy rawTax -> num;
+            set numberOfDigits = "2";
+            set roundingMode = "HALF_UP";
+        }
+        output {
+            mapSource {
+                String roundedNumber;
+            }
+            mapTarget {
+                String tax;
+            }
+            copy roundedNumber -> tax;
+        }
+    }
+    MAP {
+        mapSource {
+            String rawTax;
+            String num;
+            String numberOfDigits;
+            String roundingMode;
+            String roundedNumber;
+        }
+        drop rawTax;
+        drop num;
+        drop numberOfDigits;
+        drop roundingMode;
+        drop roundedNumber;
+    }
+    INVOKE pub.math:addFloats {
+        input {
+            mapSource {
+                String subtotal;
+                String tax;
+            }
+            mapTarget {
+                String num1;
+                String num2;
+            }
+            copy subtotal -> num1;
+            copy tax -> num2;
+        }
+        output {
+            mapSource {
+                String `value`;
+            }
+            mapTarget {
+                String total;
+            }
+            copy `value` -> total;
+        }
+    }
+    MAP {
+        mapSource {
+            String num1;
+            String num2;
+            String `value`;
+        }
+        drop num1;
+        drop num2;
+        drop `value`;
+    }
+}

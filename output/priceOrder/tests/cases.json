@@ -1,0 +1,12 @@
+[
+  {
+    "name": "sums prices and adds 21% tax",
+    "input": { "prices": ["19.99", "5.01", "10"], "taxRate": "0.21" },
+    "expectedOutput": { "subtotal": "35.0", "tax": "7.35", "total": "42.35" }
+  },
+  {
+    "name": "rejects a price that is not a number",
+    "input": { "prices": ["abc"], "taxRate": "0.21" },
+    "expectedError": "is not a valid number"
+  }
+]

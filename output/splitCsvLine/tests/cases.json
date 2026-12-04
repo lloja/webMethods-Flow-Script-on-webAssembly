@@ -1,0 +1,7 @@
+[
+  {
+    "name": "drops empty fields",
+    "input": { "line": "a,b,,d" },
+    "expectedOutput": { "fields": ["a", "b", "d"], "fieldCount": "3" }
+  }
+]

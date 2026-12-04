@@ -1,0 +1,72 @@
+interface Common
+
+service splitCsvLine (
+    input {
+        String line;
+    }
+    output {
+        String[] fields;
+        String fieldCount;
+    }
+) {
+    INVOKE pub.string:tokenize {
+        input {
+            mapSource {
+                String line;
+            }
+            mapTarget {
+                String inString;
+                String delim;
+            }
+            copy line -> inString;
+            set delim = ",";
+        }
+        output {
+            mapSource {
+                String[] valueList;
+            }
+            mapTarget {
+                String[] fields;
+            }
+            copy valueList -> fields;
+        }
+    }
+    MAP {
+        mapSource {
+            String inString;
+            String delim;
+            String[] valueList;
+        }
+        drop inString;
+        drop delim;
+        drop valueList;
+    }
+    INVOKE pub.list:sizeOfList {
+        input {
+            mapSource {
+                String[] fields;
+            }
+            mapTarget {
+                String[] fromList;
+            }
+            copy fields -> fromList;
+        }
+        output {
+            mapSource {
+                String size;
+            }
+            mapTarget {
+                String fieldCount;
+            }
+            copy size -> fieldCount;
+        }
+    }
+    MAP {
+        mapSource {
+            String[] fromList;
+            String size;
+        }
+        drop fromList;
+        drop size;
+    }
+}

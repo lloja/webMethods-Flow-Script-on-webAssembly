@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSL WebAssembly playground</title>
+<style>
+  :root { color-scheme: light dark; --bd: #8d8d8d66; --err: #da1e28; --ok: #198038; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--bd); }
+  header h1 { font-size: 1rem; margin: 0 1rem 0 0; }
+  header .info { margin-left: auto; opacity: .75; }
+  button, select { font: inherit; padding: .3rem .8rem; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: .5rem; padding: .5rem; min-height: 0; }
+  section { display: flex; flex-direction: column; min-height: 0; }
+  section.flow { grid-row: span 2; }
+  label { font-weight: 600; margin-bottom: .25rem; }
+  textarea, pre { flex: 1; margin: 0; padding: .5rem; border: 1px solid var(--bd); border-radius: 4px;
+    font: 13px/1.45 ui-monospace, Consolas, monospace; background: transparent; color: inherit; resize: none; overflow: auto; min-height: 0; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  .error { color: var(--err); }
+  .ok { color: var(--ok); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: none; } section.flow { grid-row: auto; } textarea, pre { min-height: 12rem; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>FSL WebAssembly playground</h1>
+  <select id="sample" aria-label="Sample flow"></select>
+  <button id="run" disabled title="Ctrl+Enter">Run</button>
+  <button id="check" disabled>Check</button>
+  <span class="info" id="info">Loading WebAssembly...</span>
+</header>
+<main>
+  <section class="flow"><label for="flow">Flow (.flow source)</label><textarea id="flow" spellcheck="false"></textarea></section>
+  <section><label for="input">Input (JSON)</label><textarea id="input" spellcheck="false"></textarea></section>
+  <section><label for="result">Result</label><pre id="result"></pre></section>
+</main>
+
+<script type="text/plain" class="sample" data-name="Greeting (concat)" data-input='{"name": "Ada"}'>
+interface demo
+service greet (
+    input  { String name; }
+    output { String hello; }
+) {
+    INVOKE pub.string:concat {
+        input  { set inString1 = "Hello, "; copy name -> inString2; }
+        output { copy value -> hello; }
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="Filter and map (MAPFOREACH)" data-input='{"people": [{"first": "Ann", "active": "yes"}, {"first": "Bob", "active": "no"}, {"first": "Cy", "active": "yes"}]}'>
+service s (input { recordList people { } } output { recordList contacts { } }) {
+    MAP {
+        MAPFOREACH {
+            inArray: "/people";
+            outArray: "/contacts";
+            condition: active == "yes";
+            MAP { copy first -> name; }
+        };
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="Round and format (roundNumber)" data-input='{"amount": "1234.565"}'>
+service price (input { String amount; } output { String shown; }) {
+    INVOKE pub.math:roundNumber {
+        input { copy amount -> num; set numberOfDigits = "2"; }
+        output { copy roundedNumber -> rounded; }
+    }
+    INVOKE pub.string:numericFormat {
+        input { copy rounded -> num; set pattern = "#,##0.00"; }
+        output { copy value -> shown; }
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="Division with TRY/CATCH" data-input='{"dividend": "10", "divisor": "0"}'>
+service tryCatchExample (
+    input  { String dividend; String divisor; }
+    output { String result; String status; String errorMessage; }
+) {
+    TRY {
+        INVOKE pub.math:divideInts {
+            input  { copy dividend -> num1; copy divisor -> num2; }
+            output { copy value -> result; }
+        }
+        MAP { set status = "SUCCESS"; }
+    }
+    CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output { copy failureMessage -> errorMessage; }
+        }
+        MAP { set status = "ERROR"; }
+        INVOKE pub.flow:debugLog {
+            input { copy errorMessage -> message; }
+        }
+    }
+    FINALLY {
+        INVOKE pub.flow:debugLog {
+            input { set message = "Division operation completed"; }
+        }
+    }
+}
+</script>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const samples = [...document.querySelectorAll('script.sample')].map((s) => ({
+  name: s.dataset.name,
+  input: JSON.stringify(JSON.parse(s.dataset.input), null, 2),
+  flow: s.textContent.replace(/^\n/, ''),
+}));
+
+samples.forEach((s, i) => $('sample').add(new Option(s.name, i)));
+function loadSample() {
+  const s = samples[$('sample').value];
+  $('flow').value = s.flow;
+  $('input').value = s.input;
+  $('result').textContent = '';
+}
+$('sample').addEventListener('change', loadSample);
+loadSample();
+
+// Served by server.cjs at /playground/ the package is at ./pkg/; from a plain static server
+// started in the repository root it is at ../fsl-wasm/pkg/web/.
+async function loadWasm() {
+  for (const base of ['./pkg/', '../fsl-wasm/pkg/web/']) {
+    try {
+      const mod = await import(base + 'fsl_wasm.js');
+      await mod.default();
+      return mod;
+    } catch (e) { /* try the next location */ }
+  }
+  throw new Error('fsl_wasm.js not found. Run fsl-wasm/build.ps1 and serve this page over HTTP.');
+}
+
+function show(text, cls) {
+  const el = $('result');
+  el.className = cls || '';
+  el.textContent = text;
+}
+
+try {
+  const { run, check, supportedServices, hasRegex } = await loadWasm();
+  $('info').textContent = `${supportedServices().length} services, regex ${hasRegex() ? 'on' : 'off'}`;
+
+  const runFlow = () => {
+    let input;
+    try { input = JSON.parse($('input').value || '{}'); }
+    catch (e) { return show(`Input is not valid JSON: ${e.message}`, 'error'); }
+    const t0 = performance.now();
+    try {
+      const r = JSON.parse(run($('flow').value, JSON.stringify(input)));
+      const ms = (performance.now() - t0).toFixed(1);
+      const logs = r.logs.length ? `\n\nLogs:\n${r.logs.map((l) => '  ' + l).join('\n')}` : '';
+      show(`Output (${ms} ms):\n${JSON.stringify(r.output, null, 2)}${logs}`);
+    } catch (e) { show(e.message, 'error'); }
+  };
+  const checkFlow = () => {
+    try {
+      const r = JSON.parse(check($('flow').value));
+      const inputs = r.inputs && r.inputs.length ? r.inputs.join(', ') : '(none declared)';
+      const outputs = r.outputs && r.outputs.length ? r.outputs.join(', ') : '(none declared)';
+      show(`Parsed OK.\nService: ${r.name}\nInputs:  ${inputs}\nOutputs: ${outputs}`, 'ok');
+    } catch (e) { show(e.message, 'error'); }
+  };
+
+  $('run').addEventListener('click', runFlow);
+  $('check').addEventListener('click', checkFlow);
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'Enter') runFlow(); });
+  $('run').disabled = $('check').disabled = false;
+} catch (e) {
+  $('info').textContent = '';
+  show(e.message, 'error');
+}
+</script>
+</body>
+</html>

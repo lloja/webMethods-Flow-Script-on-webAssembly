@@ -1,0 +1,4 @@
+fsl-wasm/target/
+node_modules/
+.git/
+.bob/

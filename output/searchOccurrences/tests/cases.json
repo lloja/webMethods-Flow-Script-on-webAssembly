@@ -1,0 +1,54 @@
+[
+  {
+    "name": "finds multiple occurrences across lines with line and column",
+    "input": {
+      "text": "line one: hello\nline two: hello world\nline three: say hello again",
+      "searchString": "hello"
+    },
+    "expectedOutput": {
+      "occurrences": "3",
+      "matches": [
+        { "lineNumber": "1", "column": "10" },
+        { "lineNumber": "2", "column": "10" },
+        { "lineNumber": "3", "column": "16" }
+      ]
+    }
+  },
+  {
+    "name": "returns zero occurrences when not found",
+    "input": {
+      "text": "The quick brown fox\njumps over the lazy dog",
+      "searchString": "cat"
+    },
+    "expectedOutput": {
+      "occurrences": "0",
+      "matches": []
+    }
+  },
+  {
+    "name": "handles multiple occurrences on same line and across lines",
+    "input": {
+      "text": "apple banana apple\norange apple",
+      "searchString": "apple"
+    },
+    "expectedOutput": {
+      "occurrences": "3",
+      "matches": [
+        { "lineNumber": "1", "column": "0" },
+        { "lineNumber": "1", "column": "13" },
+        { "lineNumber": "2", "column": "7" }
+      ]
+    }
+  },
+  {
+    "name": "handles empty search string gracefully",
+    "input": {
+      "text": "some multiline\ntext content",
+      "searchString": ""
+    },
+    "expectedOutput": {
+      "occurrences": "0",
+      "matches": []
+    }
+  }
+]

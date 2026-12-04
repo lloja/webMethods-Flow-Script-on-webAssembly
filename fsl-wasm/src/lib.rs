@@ -1,0 +1,117 @@
+//! Interpreter for a subset of webMethods Flow Script Language (FSL), built to run as WebAssembly.
+//!
+//! Rust callers use [`run_flow`]. JavaScript callers use the `run`, `check` and
+//! `supportedServices` functions that `wasm-bindgen` exports.
+
+pub mod ast;
+pub mod collections;
+pub mod datetime;
+pub mod decimal;
+pub mod error;
+pub mod host;
+pub mod interp;
+pub mod jsoniter;
+pub mod lexer;
+pub mod parser;
+pub mod pipeline;
+#[cfg(feature = "regex")]
+pub mod regex;
+pub mod services;
+pub mod textutil;
+pub mod value;
+pub mod xml;
+pub mod xmlvalues;
+
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+
+pub use error::FlowError;
+pub use interp::{RunResult, TraceEntry};
+
+/// Parses and runs a flow against an input pipeline.
+pub fn run_flow(source: &str, input: Value) -> Result<RunResult, FlowError> {
+    run_flow_traced(source, input, false)
+}
+
+/// Like [`run_flow`]; with `trace` on, `RunResult::trace` holds the pipeline after every step.
+pub fn run_flow_traced(source: &str, input: Value, trace: bool) -> Result<RunResult, FlowError> {
+    let service = parser::parse(source)?;
+    interp::run_with(&service, input, trace)
+}
+
+fn js_error(e: FlowError) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+/// Runs a flow. `input_json` is a JSON object; the result is `{"output": {...}, "logs": [...]}`.
+/// `options_json` is optional; `{"trace": true}` adds `"trace": [{step, label?, depth, pipeline,
+/// error?}, ...]` (the pipeline after each step) and `"traceTruncated": true` past the limit.
+/// Parse and run-time failures are thrown as `Error` with the text `Name: message`.
+#[wasm_bindgen]
+pub fn run(
+    source: &str,
+    input_json: &str,
+    options_json: Option<String>,
+) -> Result<String, JsError> {
+    let input: Value = if input_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(input_json)
+            .map_err(|e| JsError::new(&format!("ParseError: input is not valid JSON: {e}")))?
+    };
+    let trace = match options_json.as_deref().map(str::trim) {
+        None | Some("") => false,
+        Some(text) => serde_json::from_str::<Value>(text)
+            .map_err(|e| JsError::new(&format!("ParseError: options are not valid JSON: {e}")))?
+            .get("trace")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    let result = run_flow_traced(source, input, trace).map_err(js_error)?;
+    let mut out = json!({ "output": result.output, "logs": result.logs });
+    if trace {
+        let entries: Vec<Value> = result
+            .trace
+            .into_iter()
+            .map(|t| {
+                let mut e = json!({ "step": t.step, "depth": t.depth, "pipeline": t.pipeline });
+                if let Some(label) = t.label {
+                    e["label"] = json!(label);
+                }
+                if let Some(error) = t.error {
+                    e["error"] = json!(error);
+                }
+                e
+            })
+            .collect();
+        out["trace"] = Value::Array(entries);
+        if result.trace_truncated {
+            out["traceTruncated"] = json!(true);
+        }
+    }
+    Ok(out.to_string())
+}
+
+/// Parses a flow without running it. Returns `{"name": "...", "inputs": [...], "outputs": [...]}` or throws.
+#[wasm_bindgen]
+pub fn check(source: &str) -> Result<String, JsError> {
+    let service = parser::parse(source).map_err(js_error)?;
+    Ok(json!({
+        "name": service.name,
+        "inputs": service.inputs,
+        "outputs": service.outputs
+    })
+    .to_string())
+}
+
+/// Whether this build was compiled with the `regex` feature, which `useRegex` needs.
+#[wasm_bindgen(js_name = hasRegex)]
+pub fn has_regex() -> bool {
+    cfg!(feature = "regex")
+}
+
+/// Names of the `pub.*` services this runtime implements.
+#[wasm_bindgen(js_name = supportedServices)]
+pub fn supported_services() -> Vec<String> {
+    services::SUPPORTED.iter().map(|s| s.to_string()).collect()
+}

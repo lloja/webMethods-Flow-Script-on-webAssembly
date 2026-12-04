@@ -1,0 +1,22 @@
+[package]
+name = "fsl-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "Interpreter for a subset of webMethods Flow Script Language (FSL), compiled to WebAssembly"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# `useRegex` for pub.string:replace and pub.string:tokenize. Off by default to keep the module small.
+regex = []
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true

@@ -1,0 +1,80 @@
+interface Common
+
+service filterActiveItems (
+    input {
+        recordList items {
+            String sku;
+            String status;
+            String price;
+        };
+    }
+    output {
+        recordList activeItems {
+            String sku;
+            String price;
+        };
+        String activeCount;
+    }
+) {
+    MAP {
+        mapSource {
+            recordList items {
+                String sku;
+                String status;
+                String price;
+            };
+        }
+        mapTarget {
+            recordList activeItems {
+                String sku;
+                String price;
+            };
+        }
+        MAPFOREACH {
+            inArray: "/items";
+            outArray: "/activeItems";
+            condition: status == "active";
+            MAP {
+                copy sku -> sku;
+                copy price -> price;
+            }
+        };
+    }
+    INVOKE pub.list:sizeOfList {
+        input {
+            mapSource {
+                recordList activeItems {
+                    String sku;
+                    String price;
+                };
+            }
+            mapTarget {
+                recordList fromList {
+                    String sku;
+                    String price;
+                };
+            }
+            copy activeItems -> fromList;
+        }
+        output {
+            mapSource {
+                String size;
+            }
+            mapTarget {
+                String activeCount;
+            }
+            copy size -> activeCount;
+        }
+    }
+    MAP {
+        mapSource {
+            recordList fromList {
+                String sku;
+                String price;
+            };
+            String size;
+        }
+        drop fromList;
+        drop size;
+    }
+}

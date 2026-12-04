@@ -1,0 +1,42 @@
+[
+  {
+    "name": "two calls, batch size 2: the second batch finishes the array (server output)",
+    "input": { "string": "[10,20,30]", "batchSize": "2" },
+    "expectedOutput": {
+      "batch1": { "arrayPath": "", "values": [10, 20] },
+      "iterationStatus1": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "2", "totalElementsParsed": "2" },
+      "batch2": { "arrayPath": "", "values": [30] },
+      "iterationStatus2": { "hasNext": "false", "iteration": "2", "numberOfElementsInBatch": "1", "totalElementsParsed": "3" }
+    }
+  },
+  {
+    "name": "a call after the end: empty batch, iteration and total stay (server output)",
+    "input": { "string": "[10,20,30]", "batchSize": "5" },
+    "expectedOutput": {
+      "batch1": { "arrayPath": "", "values": [10, 20, 30] },
+      "iterationStatus1": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "3", "totalElementsParsed": "3" },
+      "batch2": { "arrayPath": "", "documents": null, "values": null },
+      "iterationStatus2": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "3" }
+    }
+  },
+  {
+    "name": "an empty root array, read twice (server output)",
+    "input": { "string": "[]", "batchSize": "5" },
+    "expectedOutput": {
+      "batch1": { "arrayPath": "", "documents": null, "values": null },
+      "iterationStatus1": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" },
+      "batch2": { "arrayPath": "", "documents": null, "values": null },
+      "iterationStatus2": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" }
+    }
+  },
+  {
+    "name": "an empty array first, then the next array (server output)",
+    "input": { "string": "{\"a\":[],\"b\":[7]}", "arrayPaths": ["/a", "/b"], "batchSize": "5" },
+    "expectedOutput": {
+      "batch1": { "arrayPath": "/a", "documents": null, "values": null },
+      "iterationStatus1": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" },
+      "batch2": { "arrayPath": "/b", "values": [7] },
+      "iterationStatus2": { "hasNext": "false", "iteration": "2", "numberOfElementsInBatch": "1", "totalElementsParsed": "1" }
+    }
+  }
+]

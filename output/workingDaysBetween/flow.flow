@@ -1,0 +1,50 @@
+interface Common
+
+service workingDaysBetween (
+    input {
+        String startDate;
+        String endDate;
+    }
+    output {
+        String workingDays;
+        String calendarDays;
+    }
+) {
+    INVOKE pub.date:getWorkingDays {
+        input {
+            mapTarget {
+                String startDatePattern;
+                String endDatePattern;
+            }
+            set startDatePattern = "yyyy-MM-dd";
+            set endDatePattern = "yyyy-MM-dd";
+        }
+    }
+    INVOKE pub.date:calculateDateDifference {
+        output {
+            mapSource {
+                String dateDifferenceDays;
+            }
+            mapTarget {
+                String calendarDays;
+            }
+            copy dateDifferenceDays -> calendarDays;
+        }
+    }
+    MAP {
+        mapSource {
+            String startDatePattern;
+            String endDatePattern;
+            String dateDifferenceSeconds;
+            String dateDifferenceMinutes;
+            String dateDifferenceHours;
+            String dateDifferenceDays;
+        }
+        drop startDatePattern;
+        drop endDatePattern;
+        drop dateDifferenceSeconds;
+        drop dateDifferenceMinutes;
+        drop dateDifferenceHours;
+        drop dateDifferenceDays;
+    }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "keeps only active items and drops the status",
+    "input": {
+      "items": [
+        { "sku": "A", "status": "active", "price": "1" },
+        { "sku": "B", "status": "old", "price": "2" },
+        { "sku": "C", "status": "active", "price": "3" }
+      ]
+    },
+    "expectedOutput": {
+      "activeItems": [{ "sku": "A", "price": "1" }, { "sku": "C", "price": "3" }],
+      "activeCount": "2"
+    }
+  }
+]

@@ -1,0 +1,171 @@
+# fsl-wasm
+
+An interpreter for a subset of webMethods Flow Script Language (FSL), written in Rust and built
+as WebAssembly. It runs `.flow` source in Node or in a browser, with no Integration Server.
+
+It parses the FSL text itself and runs it against a JSON pipeline. It is not a compiler: the flow
+text is interpreted at run time, so the same `.wasm` file runs any flow in the supported subset.
+
+## What it is for
+
+- Running the output of the `flow` code-generation skill and checking it behaves as expected,
+  without deploying to a server.
+- Running small, pure flows (string handling, arithmetic, branching, loops, error handling) at
+  the edge, in a browser, or in a sandbox.
+
+It does not run flows that call adapters, HTTP, databases, files, or any `pub.*` service outside
+the list in [`docs/supported-subset.md`](docs/supported-subset.md). Those fail with
+`FlowException: service ... is not supported by the WASM runtime`.
+
+## Build
+
+You need the Rust toolchain with the WASM target, and `wasm-bindgen-cli` at the same version as
+the `wasm-bindgen` crate (0.2.130 at the time of writing; check `Cargo.lock`).
+
+```powershell
+rustup target add wasm32-unknown-unknown
+./build.ps1
+```
+
+`build.ps1` produces two packages from one `.wasm` build (about 574 KB each; `./build.ps1 -Regex`
+adds the regex engine for `useRegex` and makes the module larger):
+
+| Folder | Format | Use |
+|---|---|---|
+| `pkg/node` | CommonJS | `require('./pkg/node/fsl_wasm.js')` |
+| `pkg/web` | ES module | `import init, { run } from './pkg/web/fsl_wasm.js'; await init();` |
+
+## Use
+
+```js
+const { run, check, supportedServices, hasRegex } = require('./pkg/node/fsl_wasm.js');
+
+const flow = `
+interface demo
+service greet (
+    input  { String name; }
+    output { String hello; }
+) {
+    INVOKE pub.string:concat {
+        input  { set inString1 = "Hello, "; copy name -> inString2; }
+        output { copy value -> hello; }
+    }
+}`;
+
+const result = JSON.parse(run(flow, JSON.stringify({ name: 'Ada' })));
+// { output: { hello: 'Hello, Ada' }, logs: [] }
+```
+
+| Function | Returns | Throws |
+|---|---|---|
+| `run(source, inputJson, optionsJson?)` | JSON string `{ "output": {...}, "logs": [...] }`, plus `"trace"` when asked (see below) | `Error` with text `Name: message`, such as `ServiceException: / by zero` or `ParseError: ... (line 3, column 5)` |
+| `check(source)` | JSON string `{ "name": "...", "outputs": [...] }` | `ParseError` |
+| `supportedServices()` | array of service names (113) | never |
+| `hasRegex()` | `true` when built with `-Regex`, so `useRegex` works | never |
+
+`output` holds only the fields declared in the service's `output { }` signature. If the flow
+declares none, it holds the whole pipeline. `logs` holds the messages written by
+`pub.flow:debugLog`.
+
+**Trace.** `run(flow, input, '{"trace": true}')` also returns `"trace"`: one entry per executed step,
+`{ "step": "INVOKE pub.math:addInts", "depth": 1, "pipeline": {...} }`, where `pipeline` is a copy of the
+whole pipeline when the step finished. `label` is added when the step has one and `error` when the step
+failed and a `TRY` caught it. Entries come in the order steps finish, so a block (`IF`, `LOOP`, `TRY`)
+comes after the steps inside it; `depth` is the nesting (top level is 1). Disabled steps are skipped.
+At most 10,000 entries are kept; after that `"traceTruncated": true` is set. If the run fails, `run` throws
+as usual and no trace is returned. Without the option the result is unchanged.
+
+From Rust, call `fsl_wasm::run_flow(source, input_value)`, or `run_flow_traced(source, input_value, true)`
+for `RunResult::trace`.
+
+## Test
+
+```powershell
+cargo test              # 96 unit tests, 49 integration tests, 11 robustness tests
+./build.ps1             # then:
+node tests/smoke.cjs    # 15 checks against the compiled .wasm (run from fsl-wasm/)
+node tests/http-test.cjs  # 7 checks against server.cjs (run from the repo root)
+node tests/flows.cjs      # cases of output/<ServiceName>/tests/cases.json (run from the repo root)
+```
+
+The integration tests in `tests/examples.rs` run the example flows from the `flow` skill. Three
+of those examples do not follow the grammar and are expected to fail to parse; see the known
+issues in [`docs/supported-subset.md`](docs/supported-subset.md).
+
+`tests/fuzz.rs` checks that untrusted input cannot panic, hang or overflow the stack: random token
+soup, mutated example flows, every prefix of every flow, deep nesting on a 1 MiB stack (the size of
+a WebAssembly stack), and every supported service with hostile parameters read from the service
+catalog. It uses a small built-in generator, so there is no extra dependency. Scale it with
+`FSL_FUZZ_ITERS` (multiplier, default 1) and `FSL_FUZZ_SEED` (default 1); a failure prints the
+input that caused it. For example: `$env:FSL_FUZZ_ITERS=10; $env:FSL_FUZZ_SEED=42; cargo test --test fuzz`.
+Stack overflows and allocation failures abort the test process instead of failing a test; run
+with `-- --nocapture` and read the last `fuzzing` or `case` line to find the culprit.
+
+## Playground
+
+`node server.cjs` (from the repo root, after `./build.ps1`) serves a browser page at
+`http://localhost:3000/playground/`. It loads `pkg/web`, has four sample flows, a flow editor,
+an input box, and `Run` (Ctrl+Enter) and `Check` buttons. Only the page and the two web-package
+files are served. The page is `playground/index.html`; the smoke test runs every sample in it, so
+a sample that stops working fails `node tests/smoke.cjs`.
+
+## Server
+
+`node server.cjs` (`PORT`, default 3000) serves the flows in `output/<ServiceName>/flow.flow`. The
+folder is read on every request, so a new flow needs no restart.
+
+| Route | Purpose |
+|---|---|
+| `GET /health` | Status and list of endpoints |
+| `GET /services` | Deployed flows and supported `pub.*` services |
+| `GET /openapi.json` | OpenAPI document built from the flow signatures |
+| `POST /check` | `{"flow": "..."}` parses a flow and returns its name, inputs and outputs |
+| `POST /run` | `{"flow": "...", "input": {...}}` runs FSL source |
+| `GET` / `POST /invoke/<ServiceName>` | Runs a deployed flow (query string or JSON body; raw XML goes to `xml`) |
+| `GET /playground/` | The browser page |
+
+A `Dockerfile` (Node 22 Alpine) copies the server, playground, `output/` and the built `pkg/`;
+run `./build.ps1` first.
+
+## Generating flows for this runtime
+
+`.bob/skills/wm-integration-skills/skills/flow/extended-skill/wasm-target.md` is the extended
+skill file that restricts the generator to this subset. Use it when you ask for a flow that has to
+run here.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | Hand-written lexer and recursive-descent parser for the subset |
+| `src/interp.rs` | Tree-walking interpreter: steps, loops, `TRY`, `EXIT`, expressions |
+| `src/pipeline.rs`, `src/value.rs` | JSON pipeline paths, `%token%` substitution, number and text conversion |
+| `src/services.rs`, `src/collections.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs` | The `pub.*` services (113) and their helpers |
+| `src/regex.rs` | Optional regex engine, compiled in only with the `regex` feature |
+| `src/lib.rs` | Rust API and the `wasm-bindgen` exports |
+| `docs/supported-subset.md` | What is supported, why, and which behaviours are assumptions |
+
+## Limits to know about
+
+- Behaviour was matched to the project's examples, test fixtures and service catalog. It has not
+  been compared with a running Integration Server, so edge cases may differ. The assumptions are
+  listed in `docs/supported-subset.md`.
+- A run stops with `StepLimitExceeded` after 5,000,000 steps, so a flow cannot hang the host.
+  That error cannot be caught by `TRY`.
+- Input is bounded so that it fails with an error instead of crashing: steps nest at most 32
+  levels, expressions and XML 128 levels, and `padLeft`, `padRight` and `replace` build at most
+  10,000,000 characters. See "Size limits" in `docs/supported-subset.md`.
+- Types in `mapSource` / `mapTarget` declarations are parsed and ignored. Values keep the JSON
+  type they were given, and services return strings, like the real String-typed services.
+- `copy-if-disabled`, parallel `LOOP`, and `INVOKE` inside a `MAPFOREACH` body are not supported.
+  Regular expressions work only in a `-Regex` build.
+- `BREAK` and `CONTINUE` are valid only inside `DO` and `WHILE`; elsewhere they are a parse error.
+
+## References
+
+- `docs/supported-subset.md`: the subset, its sources, and the assumptions behind it.
+- `.bob/skills/wm-integration-skills/skills/flow/facts/*.yaml`: the FSL syntax facts the parser follows (they replace the old `grammar/*.g4` files as the authority).
+- `.bob/skills/wm-integration-skills/skills/flow/examples/**`: the example flows used as tests.
+- `.bob/skills/wm-integration-skills/skills/common/service-catalogs/wm-service-catalog/*.yaml` (lookup in `_index.yaml`): service signatures.
+- `wasm-bindgen` 0.2.130 release (`wasm-bindgen-0.2.130-x86_64-pc-windows-msvc.tar.gz`, from the project's GitHub releases): the CLI used to generate the JavaScript bindings.
+- The build and test commands in this file were run on Windows with Rust 1.100.1 (stable, MSVC) and Node v24.18.0. The `pkg/web` package was also loaded and run in headless Microsoft Edge through the playground (all four samples, plus `Check` on a bad flow).

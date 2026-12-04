@@ -1,0 +1,222 @@
+interface Sandbox
+service testJSONServicesTwice (
+    input {
+        String string;
+        String[] arrayPaths {
+            required: false;
+        };
+        String batchSize;
+    }
+    output {
+        record batch1 {
+            allowUnspecifiedFields: true;
+        } {
+            String arrayPath;
+            recordList documents {
+                required: false;
+                allowUnspecifiedFields: true;
+            };
+            Object[] values {
+                required: false;
+            };
+        };
+        record iterationStatus1 {
+            allowUnspecifiedFields: true;
+        } {
+            String hasNext;
+            String iteration;
+            String numberOfElementsInBatch;
+            String totalElementsParsed;
+        };
+        record batch2 {
+            allowUnspecifiedFields: true;
+        } {
+            String arrayPath;
+            recordList documents {
+                required: false;
+                allowUnspecifiedFields: true;
+            };
+            Object[] values {
+                required: false;
+            };
+        };
+        record iterationStatus2 {
+            allowUnspecifiedFields: true;
+        } {
+            String hasNext;
+            String iteration;
+            String numberOfElementsInBatch;
+            String totalElementsParsed;
+        };
+    }
+)
+properties {
+    favorite: false;
+    deprecated: false;
+    visible: private;
+    reuse: private;
+    pipelineDebug: None;
+    enableAuditing: never;
+    logOn: Error only;
+    includePipeline: never;
+    circuitBreakerEnabled: false;
+    failureEvent: Exception only;
+    timeoutPeriod: 60;
+    cancelThreadOnTimeout: false;
+    failureThreshold: 5;
+    failurePeriod: 60;
+    circuitOpenAction: Throw exception;
+    circuitResetPeriod: 300;
+    concurrencyEnabled: false;
+    maxConcurrentRequests: 20;
+    validateInput: false;
+    validateOutput: false;
+}
+{
+    INVOKE pub.io:stringToStream {
+        validateInput: false
+        validateOutput: false
+    }
+    INVOKE pub.json:getArrayIterator {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                Object inputStream;
+                String[] arrayPaths;
+            }
+            mapTarget {
+                Object jsonStream;
+                String[] arrayPaths;
+            }
+            copy `/inputStream` --> `/jsonStream`;
+            copy `/arrayPaths` --> `/arrayPaths`;
+        }
+    }
+    INVOKE pub.json:getNextBatch {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String batchSize;
+            }
+            mapTarget {
+                String batchSize;
+            }
+            copy `/batchSize` --> `/batchSize`;
+        }
+        output {
+            mapSource {
+                record batch {
+                    allowUnspecifiedFields: true;
+                } {
+                    String arrayPath;
+                    recordList documents {
+                        required: false;
+                        allowUnspecifiedFields: true;
+                    };
+                    Object[] values {
+                        required: false;
+                    };
+                };
+                record iterationStatus {
+                    allowUnspecifiedFields: true;
+                } {
+                    String hasNext;
+                    String iteration;
+                    String numberOfElementsInBatch;
+                    String totalElementsParsed;
+                };
+            }
+            mapTarget {
+                record batch1 {
+                    allowUnspecifiedFields: true;
+                } {
+                    String arrayPath;
+                    recordList documents {
+                        required: false;
+                        allowUnspecifiedFields: true;
+                    };
+                    Object[] values {
+                        required: false;
+                    };
+                };
+                record iterationStatus1 {
+                    allowUnspecifiedFields: true;
+                } {
+                    String hasNext;
+                    String iteration;
+                    String numberOfElementsInBatch;
+                    String totalElementsParsed;
+                };
+            }
+            copy `/batch` --> `/batch1`;
+            copy `/iterationStatus` --> `/iterationStatus1`;
+        }
+    }
+    INVOKE pub.json:getNextBatch {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String batchSize;
+            }
+            mapTarget {
+                String batchSize;
+            }
+            copy `/batchSize` --> `/batchSize`;
+        }
+        output {
+            mapSource {
+                record batch {
+                    allowUnspecifiedFields: true;
+                } {
+                    String arrayPath;
+                    recordList documents {
+                        required: false;
+                        allowUnspecifiedFields: true;
+                    };
+                    Object[] values {
+                        required: false;
+                    };
+                };
+                record iterationStatus {
+                    allowUnspecifiedFields: true;
+                } {
+                    String hasNext;
+                    String iteration;
+                    String numberOfElementsInBatch;
+                    String totalElementsParsed;
+                };
+            }
+            mapTarget {
+                record batch2 {
+                    allowUnspecifiedFields: true;
+                } {
+                    String arrayPath;
+                    recordList documents {
+                        required: false;
+                        allowUnspecifiedFields: true;
+                    };
+                    Object[] values {
+                        required: false;
+                    };
+                };
+                record iterationStatus2 {
+                    allowUnspecifiedFields: true;
+                } {
+                    String hasNext;
+                    String iteration;
+                    String numberOfElementsInBatch;
+                    String totalElementsParsed;
+                };
+            }
+            copy `/batch` --> `/batch2`;
+            copy `/iterationStatus` --> `/iterationStatus2`;
+        }
+    }
+    INVOKE pub.json:closeArrayIterator {
+        validateInput: false
+        validateOutput: false
+    }
+}

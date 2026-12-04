@@ -1,0 +1,7 @@
+[
+  {
+    "name": "converts an invoice to JSON",
+    "input": { "xml": "<invoice id=\"INV-999\"><client>Acme Corp</client><amount>450.00</amount></invoice>" },
+    "expectedOutput": { "output": "{\"invoice\":{\"@id\":\"INV-999\",\"amount\":\"450.00\",\"client\":\"Acme Corp\"}}" }
+  }
+]

@@ -1,0 +1,94 @@
+[
+  {
+    "name": "root array of objects, batch size 1: one document, more to come",
+    "input": { "string": "[{\"id\":1,\"name\":\"a\"},{\"id\":2,\"name\":\"b\"}]", "batchSize": "1" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "", "documents": [{ "id": 1, "name": "a" }] },
+      "iterationStatus": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "1", "totalElementsParsed": "1" }
+    }
+  },
+  {
+    "name": "root array of numbers goes to values",
+    "input": { "string": "[10,20,30]", "batchSize": "2" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "", "values": [10, 20] },
+      "iterationStatus": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "2", "totalElementsParsed": "2" }
+    }
+  },
+  {
+    "name": "a batch does not cross into the next array path",
+    "input": { "string": "{\"orders\":[{\"id\":1},{\"id\":2},{\"id\":3}],\"tags\":[\"x\",\"y\"]}", "arrayPaths": ["/orders", "/tags"], "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "/orders", "documents": [{ "id": 1 }, { "id": 2 }, { "id": 3 }] },
+      "iterationStatus": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "3", "totalElementsParsed": "3" }
+    }
+  },
+  {
+    "name": "invalid path: empty batch, no more elements",
+    "input": { "string": "{\"nums\":[1,2,3]}", "arrayPaths": ["/zzz"], "batchSize": "2" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "", "documents": null, "values": null },
+      "iterationStatus": { "hasNext": "false", "iteration": "0", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" }
+    }
+  },
+  {
+    "name": "a mixed array fills documents and values (server output)",
+    "input": { "string": "[1,{\"b\":2}]", "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "", "documents": [{ "b": 2 }], "values": [1] },
+      "iterationStatus": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "2", "totalElementsParsed": "2" }
+    }
+  },
+  {
+    "name": "an empty array is not skipped: empty batch, more to come (server output)",
+    "input": { "string": "{\"a\":[],\"b\":[7]}", "arrayPaths": ["/a", "/b"], "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "/a", "documents": null, "values": null },
+      "iterationStatus": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" }
+    }
+  },
+  {
+    "name": "an empty root array is one empty batch (server output)",
+    "input": { "string": "[]", "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "", "documents": null, "values": null },
+      "iterationStatus": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "0", "totalElementsParsed": "0" }
+    }
+  },
+  {
+    "name": "an empty array after the last element still gives hasNext true (server output)",
+    "input": { "string": "{\"b\":[7],\"a\":[]}", "arrayPaths": ["/b", "/a"], "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "/b", "values": [7] },
+      "iterationStatus": { "hasNext": "true", "iteration": "1", "numberOfElementsInBatch": "1", "totalElementsParsed": "1" }
+    }
+  },
+  {
+    "name": "a path that is not an array is skipped (server output)",
+    "input": { "string": "{\"a\":1,\"b\":[2]}", "arrayPaths": ["/a", "/b"], "batchSize": "5" },
+    "expectedOutput": {
+      "batch": { "arrayPath": "/b", "values": [2] },
+      "iterationStatus": { "hasNext": "false", "iteration": "1", "numberOfElementsInBatch": "1", "totalElementsParsed": "1" }
+    }
+  },
+  {
+    "name": "a root object without arrayPaths is an error (server output)",
+    "input": { "string": "{\"a\":[1]}", "batchSize": "5" },
+    "expectedError": "JSON input stream does not start with \"[\" character"
+  },
+  {
+    "name": "a repeated array path is an error (server output)",
+    "input": { "string": "{\"a\":[1,2,3]}", "arrayPaths": ["/a", "/a"], "batchSize": "2" },
+    "expectedError": "Duplicate array path \"/a\" found"
+  },
+  {
+    "name": "batchSize 0 is an error (server output)",
+    "input": { "string": "[1]", "batchSize": "0" },
+    "expectedError": "Specify a valid non-zero positive integer value for \"batchSize\""
+  },
+  {
+    "name": "batchSize that is not an integer is an error (server output)",
+    "input": { "string": "[1]", "batchSize": "abc" },
+    "expectedError": "A valid integer value must be specified for \"batchSize\""
+  }
+]

@@ -1,0 +1,93 @@
+interface Common
+
+service convertXML (
+    input {
+        String `xml`;
+    }
+    output {
+        String `output`;
+    }
+) {
+    INVOKE pub.xml:xmlStringToXMLNode {
+        input {
+            mapSource {
+                String `xml`;
+            }
+            mapTarget {
+                String xmldata;
+            }
+            copy `xml` -> xmldata;
+        }
+        output {
+            mapTarget {
+                Object xmlNode;
+            }
+            copy node -> xmlNode;
+        }
+    }
+    MAP {
+        mapSource {
+            String xmldata;
+            Object node;
+        }
+        drop xmldata;
+        drop node;
+    }
+    INVOKE pub.xml:xmlNodeToDocument {
+        input {
+            mapSource {
+                Object xmlNode;
+            }
+            mapTarget {
+                Object node;
+            }
+            copy xmlNode -> node;
+        }
+        output {
+            mapTarget {
+                Document parsedDocument;
+            }
+            copy document -> parsedDocument;
+        }
+    }
+    MAP {
+        mapSource {
+            Object xmlNode;
+            Object node;
+            Document document;
+        }
+        drop xmlNode;
+        drop node;
+        drop document;
+    }
+    INVOKE pub.json:documentToJSONString {
+        input {
+            mapSource {
+                Document parsedDocument;
+            }
+            mapTarget {
+                Document document;
+            }
+            copy parsedDocument -> document;
+        }
+        output {
+            mapSource {
+                String jsonString;
+            }
+            mapTarget {
+                String `output`;
+            }
+            copy jsonString -> `output`;
+        }
+    }
+    MAP {
+        mapSource {
+            Document parsedDocument;
+            Document document;
+            String jsonString;
+        }
+        drop parsedDocument;
+        drop document;
+        drop jsonString;
+    }
+}

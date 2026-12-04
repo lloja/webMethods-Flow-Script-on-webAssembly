@@ -1,0 +1,291 @@
+interface Common
+
+service searchOccurrences (
+    input {
+        String text;
+        String searchString;
+    }
+    output {
+        String occurrences;
+        recordList matches {
+            String lineNumber;
+            String column;
+        };
+    }
+) {
+    MAP {
+        set matches = [];
+        set occurrences = "0";
+        set lineNumber = "1";
+    }
+    IF (searchString != null && searchString != "" && text != null && text != "") {
+        INVOKE pub.string:tokenize {
+            input {
+                mapSource {
+                    String text;
+                }
+                mapTarget {
+                    String inString;
+                    String delim;
+                }
+                copy text -> inString;
+                set delim = "\n";
+            }
+            output {
+                mapSource {
+                    String[] valueList;
+                }
+                mapTarget {
+                    String[] lines;
+                }
+                copy valueList -> lines;
+            }
+        }
+        MAP {
+            mapSource {
+                String inString;
+                String delim;
+                String[] valueList;
+            }
+            drop inString;
+            drop delim;
+            drop valueList;
+        }
+        LOOP {
+            inputArray: "/lines"
+            MAP {
+                set fromCol = "0";
+                set continueColSearch = "true";
+            }
+            WHILE (continueColSearch == "true") {
+                INVOKE pub.string:indexOf {
+                    input {
+                        mapSource {
+                            String lines;
+                            String searchString;
+                            String fromCol;
+                        }
+                        mapTarget {
+                            String inString;
+                            String subString;
+                            String fromIndex;
+                        }
+                        copy lines -> inString;
+                        copy searchString -> subString;
+                        copy fromCol -> fromIndex;
+                    }
+                    output {
+                        mapSource {
+                            String value;
+                        }
+                        mapTarget {
+                            String foundCol;
+                        }
+                        copy value -> foundCol;
+                    }
+                }
+                MAP {
+                    mapSource {
+                        String inString;
+                        String subString;
+                        String value;
+                    }
+                    drop inString;
+                    drop subString;
+                    drop value;
+                }
+                IF (foundCol == "-1") {
+                    MAP {
+                        set continueColSearch = "false";
+                    }
+                } ELSE {
+                    MAP {
+                        mapSource {
+                            String lineNumber;
+                            String foundCol;
+                        }
+                        mapTarget {
+                            record matchItem {
+                                String lineNumber;
+                                String column;
+                            };
+                        }
+                        copy lineNumber -> matchItem/lineNumber;
+                        copy foundCol -> matchItem/column;
+                    }
+                    INVOKE pub.list:appendToDocumentList {
+                        input {
+                            mapSource {
+                                record matchItem {
+                                    String lineNumber;
+                                    String column;
+                                };
+                                recordList matches {
+                                    String lineNumber;
+                                    String column;
+                                };
+                            }
+                            mapTarget {
+                                record fromItem {
+                                    String lineNumber;
+                                    String column;
+                                };
+                                recordList toList {
+                                    String lineNumber;
+                                    String column;
+                                };
+                            }
+                            copy matchItem -> fromItem;
+                            copy matches -> toList;
+                        }
+                        output {
+                            mapSource {
+                                recordList toList {
+                                    String lineNumber;
+                                    String column;
+                                };
+                            }
+                            mapTarget {
+                                recordList matches {
+                                    String lineNumber;
+                                    String column;
+                                };
+                            }
+                            copy toList -> matches;
+                        }
+                    }
+                    MAP {
+                        mapSource {
+                            record matchItem {
+                                String lineNumber;
+                                String column;
+                            };
+                            record fromItem {
+                                String lineNumber;
+                                String column;
+                            };
+                            recordList toList {
+                                String lineNumber;
+                                String column;
+                            };
+                        }
+                        drop matchItem;
+                        drop fromItem;
+                        drop toList;
+                    }
+                    INVOKE pub.math:addInts {
+                        input {
+                            mapSource {
+                                String foundCol;
+                            }
+                            mapTarget {
+                                String num1;
+                                String num2;
+                            }
+                            copy foundCol -> num1;
+                            set num2 = "1";
+                        }
+                        output {
+                            mapSource {
+                                String value;
+                            }
+                            mapTarget {
+                                String fromCol;
+                            }
+                            copy value -> fromCol;
+                        }
+                    }
+                    MAP {
+                        mapSource {
+                            String num1;
+                            String num2;
+                            String value;
+                        }
+                        drop num1;
+                        drop num2;
+                        drop value;
+                    }
+                }
+            }
+            INVOKE pub.math:addInts {
+                input {
+                    mapSource {
+                        String lineNumber;
+                    }
+                    mapTarget {
+                        String num1;
+                        String num2;
+                    }
+                    copy lineNumber -> num1;
+                    set num2 = "1";
+                }
+                output {
+                    mapSource {
+                        String value;
+                    }
+                    mapTarget {
+                        String lineNumber;
+                    }
+                    copy value -> lineNumber;
+                }
+            }
+            MAP {
+                mapSource {
+                    String num1;
+                    String num2;
+                    String value;
+                    String fromCol;
+                    String foundCol;
+                    String continueColSearch;
+                }
+                drop num1;
+                drop num2;
+                drop value;
+                drop fromCol;
+                drop foundCol;
+                drop continueColSearch;
+            }
+        }
+        INVOKE pub.list:sizeOfList {
+            input {
+                mapSource {
+                    recordList matches {
+                        String lineNumber;
+                        String column;
+                    };
+                }
+                mapTarget {
+                    recordList fromList {
+                        String lineNumber;
+                        String column;
+                    };
+                }
+                copy matches -> fromList;
+            }
+            output {
+                mapSource {
+                    String size;
+                }
+                mapTarget {
+                    String occurrences;
+                }
+                copy size -> occurrences;
+            }
+        }
+        MAP {
+            mapSource {
+                String[] lines;
+                String lineNumber;
+                recordList fromList {
+                    String lineNumber;
+                    String column;
+                };
+                String size;
+            }
+            drop lines;
+            drop lineNumber;
+            drop fromList;
+            drop size;
+        }
+    }
+}
