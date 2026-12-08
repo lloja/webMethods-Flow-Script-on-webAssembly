@@ -1,0 +1,1413 @@
+interface Sandbox
+service testIO (
+    input { String string; String case; String bufferLength; String inputStreamLength; String secondLength; String skipLength; String markLimit; String offset; }
+    output { String Skipped; String Read1; String Text1; String Read2; String Text2; String Read3; String Supported; String CharsSkipped; String LengthRead1; String Chars1; String LengthRead2; String Chars2; String Rest; }
+) {
+    INVOKE pub.io:stringToStream {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String string;
+            }
+            mapTarget {
+                String string;
+            }
+            copy `/string` --> `/string`;
+        }
+    }
+    BRANCH {
+        switch: "/case"
+        SEQUENCE {
+            label: "7"
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String skipLength;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String length;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String bytesSkipped;
+                    }
+                    mapTarget {
+                        String Skipped;
+                    }
+                    copy `/bytesSkipped` --> `/Skipped`;
+                }
+            }
+            INVOKE pub.io:mark {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String markLimit;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String limit;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/markLimit` --> `/limit`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String inputStreamLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/inputStreamLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read1;
+                    }
+                    copy `/bytesRead` --> `/Read1`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text1;
+                    }
+                    copy `/string` --> `/Text1`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object stream;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                }
+            }
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String secondLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/secondLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read2;
+                    }
+                    copy `/bytesRead` --> `/Read2`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text2;
+                    }
+                    copy `/string` --> `/Text2`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object stream;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                }
+            }
+            INVOKE pub.io:streamToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "8"
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String inputStreamLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/inputStreamLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read1;
+                    }
+                    copy `/bytesRead` --> `/Read1`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text1;
+                    }
+                    copy `/string` --> `/Text1`;
+                }
+            }
+            INVOKE pub.io:close {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+            }
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String secondLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/secondLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read2;
+                    }
+                    copy `/bytesRead` --> `/Read2`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text2;
+                    }
+                    copy `/string` --> `/Text2`;
+                }
+            }
+            INVOKE pub.io:streamToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object stream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/stream` --> `/inputStream`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "9"
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String inputStreamLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/inputStreamLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read1;
+                    }
+                    copy `/bytesRead` --> `/Read1`;
+                }
+            }
+            INVOKE pub.io:close {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+            }
+            INVOKE pub.io:markSupported {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object stream;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                }
+                output {
+                    mapSource {
+                        String supported;
+                    }
+                    mapTarget {
+                        String Supported;
+                    }
+                    copy `/supported` --> `/Supported`;
+                }
+            }
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String skipLength;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String length;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String bytesSkipped;
+                    }
+                    mapTarget {
+                        String Skipped;
+                    }
+                    copy `/bytesSkipped` --> `/Skipped`;
+                }
+            }
+            INVOKE pub.io:mark {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String markLimit;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String limit;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/markLimit` --> `/limit`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object stream;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                }
+            }
+            INVOKE pub.io:streamToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object stream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/stream` --> `/inputStream`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "10"
+            INVOKE pub.io:createByteArray {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String bufferLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/bufferLength` --> `/length`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String inputStreamLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/inputStreamLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read1;
+                    }
+                    copy `/bytesRead` --> `/Read1`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text1;
+                    }
+                    copy `/string` --> `/Text1`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String secondLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/secondLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read2;
+                    }
+                    copy `/bytesRead` --> `/Read2`;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object buffer;
+                    }
+                    mapTarget {
+                        Object bytes;
+                    }
+                    copy `/buffer` --> `/bytes`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Text2;
+                    }
+                    copy `/string` --> `/Text2`;
+                }
+            }
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String skipLength;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String length;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String bytesSkipped;
+                    }
+                    mapTarget {
+                        String Skipped;
+                    }
+                    copy `/bytesSkipped` --> `/Skipped`;
+                }
+            }
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object bytes;
+                        String secondLength;
+                        String offset;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object buffer;
+                        String length;
+                        String offset;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/bytes` --> `/buffer`;
+                    copy `/secondLength` --> `/length`;
+                    copy `/offset` --> `/offset`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read3;
+                    }
+                    copy `/bytesRead` --> `/Read3`;
+                }
+            }
+            INVOKE pub.io:streamToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "11"
+            INVOKE pub.io:stringToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String string;
+                    }
+                    copy `/string` --> `/string`;
+                }
+            }
+            INVOKE pub.io:markSupported {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String supported;
+                    }
+                    mapTarget {
+                        String Supported;
+                    }
+                    copy `/supported` --> `/Supported`;
+                }
+            }
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String skipLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String charactersSkipped;
+                    }
+                    mapTarget {
+                        String CharsSkipped;
+                    }
+                    copy `/charactersSkipped` --> `/CharsSkipped`;
+                }
+            }
+            INVOKE pub.io:mark {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String markLimit;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String limit;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/markLimit` --> `/limit`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead1;
+                        String Chars1;
+                    }
+                    copy `/lengthRead` --> `/LengthRead1`;
+                    copy `/value` --> `/Chars1`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String secondLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/secondLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead2;
+                        String Chars2;
+                    }
+                    copy `/lengthRead` --> `/LengthRead2`;
+                    copy `/value` --> `/Chars2`;
+                }
+            }
+            INVOKE pub.io:readerToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "12"
+            INVOKE pub.io:streamToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+            }
+            INVOKE pub.io:markSupported {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String supported;
+                    }
+                    mapTarget {
+                        String Supported;
+                    }
+                    copy `/supported` --> `/Supported`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead1;
+                        String Chars1;
+                    }
+                    copy `/lengthRead` --> `/LengthRead1`;
+                    copy `/value` --> `/Chars1`;
+                }
+            }
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String skipLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String charactersSkipped;
+                    }
+                    mapTarget {
+                        String CharsSkipped;
+                    }
+                    copy `/charactersSkipped` --> `/CharsSkipped`;
+                }
+            }
+            INVOKE pub.io:readerToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "13"
+            INVOKE pub.io:streamToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+            }
+            INVOKE pub.io:mark {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String markLimit;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String limit;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/markLimit` --> `/limit`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead1;
+                        String Chars1;
+                    }
+                    copy `/lengthRead` --> `/LengthRead1`;
+                    copy `/value` --> `/Chars1`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+            }
+            INVOKE pub.io:readerToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "14"
+            INVOKE pub.io:read {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object stream;
+                        String length;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String bytesRead;
+                    }
+                    mapTarget {
+                        String Read1;
+                    }
+                    copy `/bytesRead` --> `/Read1`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "15"
+            INVOKE pub.io:skip {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String skipLength;
+                    }
+                    mapTarget {
+                        String length;
+                    }
+                    copy `/skipLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String bytesSkipped;
+                    }
+                    mapTarget {
+                        String Skipped;
+                    }
+                    copy `/bytesSkipped` --> `/Skipped`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "16"
+            INVOKE pub.io:streamToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                    }
+                    mapTarget {
+                        Object inputStream;
+                    }
+                    copy `/inputStream` --> `/inputStream`;
+                }
+            }
+            INVOKE pub.io:markSupported {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object inputStream;
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object stream;
+                        Object reader;
+                    }
+                    copy `/inputStream` --> `/stream`;
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String supported;
+                    }
+                    mapTarget {
+                        String Supported;
+                    }
+                    copy `/supported` --> `/Supported`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "17"
+            INVOKE pub.io:stringToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String string;
+                    }
+                    copy `/string` --> `/string`;
+                }
+                output {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object readerCopy;
+                    }
+                    copy `/reader` --> `/readerCopy`;
+                }
+            }
+            INVOKE pub.io:close {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object readerCopy;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/readerCopy` --> `/reader`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead1;
+                        String Chars1;
+                    }
+                    copy `/lengthRead` --> `/LengthRead1`;
+                    copy `/value` --> `/Chars1`;
+                }
+            }
+            INVOKE pub.io:readerToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object readerCopy;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/readerCopy` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "18"
+            INVOKE pub.io:stringToReader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String string;
+                    }
+                    copy `/string` --> `/string`;
+                }
+            }
+            INVOKE pub.io:readAsString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                        String inputStreamLength;
+                    }
+                    mapTarget {
+                        Object reader;
+                        String length;
+                    }
+                    copy `/reader` --> `/reader`;
+                    copy `/inputStreamLength` --> `/length`;
+                }
+                output {
+                    mapSource {
+                        String lengthRead;
+                        String value;
+                    }
+                    mapTarget {
+                        String LengthRead1;
+                        String Chars1;
+                    }
+                    copy `/lengthRead` --> `/LengthRead1`;
+                    copy `/value` --> `/Chars1`;
+                }
+            }
+            INVOKE pub.io:reset {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+            }
+            INVOKE pub.io:readerToString {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        Object reader;
+                    }
+                    mapTarget {
+                        Object reader;
+                    }
+                    copy `/reader` --> `/reader`;
+                }
+                output {
+                    mapSource {
+                        String string;
+                    }
+                    mapTarget {
+                        String Rest;
+                    }
+                    copy `/string` --> `/Rest`;
+                }
+            }
+        }
+    }
+}

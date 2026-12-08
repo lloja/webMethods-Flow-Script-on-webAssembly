@@ -4,19 +4,24 @@
 //! `supportedServices` functions that `wasm-bindgen` exports.
 
 pub mod ast;
+pub mod cache;
 pub mod collections;
+pub mod compress;
 pub mod datetime;
 pub mod decimal;
 pub mod error;
 pub mod host;
 pub mod interp;
+pub mod iostreams;
 pub mod jsoniter;
+pub mod jsonschema;
 pub mod lexer;
 pub mod parser;
 pub mod pipeline;
 #[cfg(feature = "regex")]
 pub mod regex;
 pub mod services;
+pub mod storage;
 pub mod textutil;
 pub mod value;
 pub mod xml;
@@ -108,6 +113,29 @@ pub fn check(source: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = hasRegex)]
 pub fn has_regex() -> bool {
     cfg!(feature = "regex")
+}
+
+/// Declares the cache managers and caches that `pub.cache` services can use:
+/// `{"<cacheManagerName>": ["<cacheName>", ...], ...}`. Replaces every earlier declaration and
+/// empties all caches. The contents of the caches outlive a `run`.
+#[wasm_bindgen(js_name = configureCaches)]
+pub fn configure_caches(config_json: &str) -> Result<(), JsError> {
+    let config: Value = if config_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(config_json).map_err(|e| {
+            JsError::new(&format!(
+                "ParseError: the cache configuration is not valid JSON: {e}"
+            ))
+        })?
+    };
+    cache::configure(&config).map_err(js_error)
+}
+
+/// Empties every cache and enables it again. The declarations stay.
+#[wasm_bindgen(js_name = resetCaches)]
+pub fn reset_caches() {
+    cache::reset();
 }
 
 /// Names of the `pub.*` services this runtime implements.

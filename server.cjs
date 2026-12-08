@@ -3,10 +3,24 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run, check, supportedServices } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
+const { run, check, supportedServices, configureCaches } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
 
 const PORT = process.env.PORT || 3000;
 const OUTPUT_DIR = path.join(__dirname, 'output');
+
+// pub.cache needs cache managers and caches declared by the host: caches.json next to this file,
+// { "<cacheManagerName>": ["<cacheName>", ...] }. It is read again when it changes, which also
+// empties every cache. The caches live as long as this process.
+const CACHES_FILE = path.join(__dirname, 'caches.json');
+let cachesLoadedAt = null;
+
+function syncCacheConfig() {
+  if (!fs.existsSync(CACHES_FILE)) return;
+  const modified = fs.statSync(CACHES_FILE).mtimeMs;
+  if (modified === cachesLoadedAt) return;
+  configureCaches(fs.readFileSync(CACHES_FILE, 'utf8'));
+  cachesLoadedAt = modified;
+}
 
 // Browser playground: only these files are served, under /playground.
 const PLAYGROUND_FILES = {
@@ -270,6 +284,7 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'Missing "flow" property with FSL source' }));
         return;
       }
+      syncCacheConfig();
       const wasmResult = JSON.parse(run(payload.flow, JSON.stringify(payload.input || {})));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(wasmResult, null, 2));
@@ -313,6 +328,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Execute in WebAssembly
+      syncCacheConfig();
       const wasmResponse = JSON.parse(run(flowSource, JSON.stringify(inputData)));
 
       res.writeHead(200, { 'Content-Type': 'application/json' });

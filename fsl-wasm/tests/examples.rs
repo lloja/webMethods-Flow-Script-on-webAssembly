@@ -752,6 +752,267 @@ fn json_array_iterator_in_a_loop() {
     assert_eq!(text(&r.output["elements"]), "5");
 }
 
+#[test]
+fn schema_validation_in_a_flow() {
+    let src = r#"
+        interface Sandbox
+        service testSchemaValidation (
+            input {
+                String jsonString { required: false; };
+                String schemaPath { required: false; };
+                String case;
+            }
+        ) {
+            BRANCH {
+                switch: "/case"
+                SEQUENCE {
+                    label: "1"
+                    INVOKE pub.json.schema:validate {
+                        validateInput: false
+                        validateOutput: false
+                    }
+                }
+                SEQUENCE {
+                    label: "2"
+                    INVOKE pub.json:jsonStringToDocument {
+                        validateInput: false
+                        validateOutput: false
+                        input {
+                            mapSource { String jsonString; }
+                            mapTarget { String jsonString; }
+                            copy `/jsonString` --> `/jsonString`;
+                        }
+                        output {
+                            drop `/jsonString`;
+                        }
+                    }
+                    INVOKE pub.json.schema:validate {
+                        validateInput: false
+                        validateOutput: false
+                        input {
+                            mapSource { record document { allowUnspecifiedFields: true; }; }
+                            mapTarget { record jsonDocument { required: false; allowUnspecifiedFields: true; }; }
+                            copy `/document` --> `/jsonDocument`;
+                        }
+                    }
+                }
+            }
+        }
+    "#;
+
+    let schema =
+        r#"{"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}}"#;
+
+    // Case 1: valid jsonString
+    let r1 = run_flow(
+        src,
+        json!({
+            "case": "1",
+            "jsonString": "{\"id\": 42}",
+            "schemaPath": schema
+        }),
+    )
+    .unwrap();
+    assert_eq!(r1.output["isValid"], "true");
+    assert_eq!(r1.output["errors"], json!([]));
+
+    // Case 1: invalid jsonString
+    let r1_bad = run_flow(
+        src,
+        json!({
+            "case": "1",
+            "jsonString": "{\"id\": \"not_an_int\"}",
+            "schemaPath": schema
+        }),
+    )
+    .unwrap();
+    assert_eq!(r1_bad.output["isValid"], "false");
+    assert_eq!(r1_bad.output["errors"].as_array().unwrap().len(), 1);
+
+    // Case 2: valid jsonDocument parsed from jsonString
+    let r2 = run_flow(
+        src,
+        json!({
+            "case": "2",
+            "jsonString": "{\"id\": 100}",
+            "schemaPath": schema
+        }),
+    )
+    .unwrap();
+    assert_eq!(r2.output["isValid"], "true");
+    assert_eq!(r2.output["errors"], json!([]));
+}
+
+#[test]
+fn storage_services_in_a_flow() {
+    let src = r#"
+        service testStorage (output { Document retrieved; StringList allKeys; String deletedCount; }) {
+            INVOKE pub.storage:registerStore {
+                input { set storeName = "test_store"; }
+            }
+            INVOKE pub.storage:put {
+                input {
+                    set storeName = "test_store";
+                    set key = "doc1";
+                    set value = { name: "Order-A", total: 250 };
+                }
+            }
+            INVOKE pub.storage:put {
+                input {
+                    set storeName = "test_store";
+                    set key = "doc2";
+                    set value = { name: "Order-B", total: 400 };
+                }
+            }
+            INVOKE pub.storage:get {
+                input { set storeName = "test_store"; set key = "doc1"; }
+                output { copy value -> retrieved; }
+            }
+            INVOKE pub.storage:keys {
+                input { set storeName = "test_store"; }
+                output { copy keys -> allKeys; }
+            }
+            INVOKE pub.storage:deleteStore {
+                input { set storeName = "test_store"; }
+                output { copy count -> deletedCount; }
+            }
+        }
+    "#;
+
+    let r = run_flow(src, json!({})).unwrap();
+    assert_eq!(r.output["retrieved"]["name"], "Order-A");
+    assert_eq!(r.output["retrieved"]["total"], 250);
+    assert_eq!(r.output["allKeys"], json!(["doc1", "doc2"]));
+    assert_eq!(r.output["deletedCount"], "2");
+}
+
+#[test]
+fn cache_contents_outlive_a_run_and_names_must_be_declared() {
+    fsl_wasm::cache::configure(&json!({"TestMgr": ["TestCache"]})).unwrap();
+    let put = r#"
+        service cachePut {
+            INVOKE pub.cache:put {
+                input {
+                    set cacheManagerName = "TestMgr";
+                    set cacheName = "TestCache";
+                    set key = "order-1";
+                    set value = { total: 250 };
+                }
+            }
+        }
+    "#;
+    let get = r#"
+        service cacheGet (output { Document cached; String there; }) {
+            INVOKE pub.cache:get {
+                input { set cacheManagerName = "TestMgr"; set cacheName = "TestCache"; set key = "order-1"; }
+                output { copy value -> cached; }
+            }
+            INVOKE pub.cache:containsKey {
+                input { set cacheManagerName = "TestMgr"; set cacheName = "TestCache"; set key = "order-1"; }
+                output { copy found -> there; }
+            }
+        }
+    "#;
+    run_flow(put, json!({})).unwrap();
+    let r = run_flow(get, json!({})).unwrap();
+    assert_eq!(r.output["cached"]["total"], 250);
+    assert_eq!(r.output["there"], "true");
+
+    fsl_wasm::cache::reset();
+    let r = run_flow(get, json!({})).unwrap();
+    assert_eq!(r.output["there"], "false");
+
+    // a cache that was not declared is a ServiceException
+    let undeclared = put.replace("TestCache", "Elsewhere");
+    let err = run_flow(&undeclared, json!({})).unwrap_err();
+    assert!(err.message.contains("Elsewhere"), "{err}");
+}
+
+#[test]
+fn compress_and_decompress_in_a_flow() {
+    let src = r#"
+        service compressRoundTrip (
+            output { String matches; String matchesDeflate; }
+        ) {
+            INVOKE pub.string:stringToBytes {
+                input { set string = "hello world hello world"; set encoding = "UTF-8"; }
+                output { copy bytes -> rawBytes; }
+            }
+            INVOKE pub.compress:compressData {
+                input {
+                    set compressionScheme = "gzip";
+                    set loadAs = "bytes";
+                    mapTarget { Document data { } }
+                    copy rawBytes -> data/bytes;
+                }
+                output {
+                    mapSource { Document compressedData { } }
+                    copy compressedData/bytes -> gzBytes;
+                }
+            }
+            INVOKE pub.compress:decompressData {
+                input {
+                    set compressionScheme = "gzip";
+                    set loadAs = "bytes";
+                    mapTarget { Document data { } }
+                    copy gzBytes -> data/bytes;
+                }
+                output {
+                    mapSource { Document decompressedData { } }
+                    copy decompressedData/bytes -> backBytes;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                input { copy backBytes -> bytes; set encoding = "UTF-8"; }
+                output { copy string -> backString; }
+            }
+            INVOKE pub.string:compareStrings {
+                input { set inString1 = "hello world hello world"; copy backString -> inString2; }
+                output { copy isEqual -> matches; }
+            }
+            INVOKE pub.compress:compressData {
+                input {
+                    set compressionScheme = "deflate";
+                    set loadAs = "bytes";
+                    mapTarget { Document data { } }
+                    copy rawBytes -> data/bytes;
+                }
+                output {
+                    mapSource { Document compressedData { } }
+                    copy compressedData/bytes -> deflateBytes;
+                }
+            }
+            INVOKE pub.compress:decompressData {
+                input {
+                    set compressionScheme = "deflate";
+                    set loadAs = "bytes";
+                    mapTarget { Document data { } }
+                    copy deflateBytes -> data/bytes;
+                }
+                output {
+                    mapSource { Document decompressedData { } }
+                    copy decompressedData/bytes -> backBytes2;
+                }
+            }
+            INVOKE pub.string:bytesToString {
+                input { copy backBytes2 -> bytes; set encoding = "UTF-8"; }
+                output { copy string -> backString2; }
+            }
+            INVOKE pub.string:compareStrings {
+                input { set inString1 = "hello world hello world"; copy backString2 -> inString2; }
+                output { copy isEqual -> matchesDeflate; }
+            }
+        }
+    "#;
+    let out = run_flow(src, json!({})).unwrap().output;
+    assert_eq!(text(&out["matches"]), "true", "gzip round trip failed");
+    assert_eq!(
+        text(&out["matchesDeflate"]),
+        "true",
+        "deflate round trip failed"
+    );
+}
+
 // ----- limits and errors ---------------------------------------------------------------------
 
 #[test]

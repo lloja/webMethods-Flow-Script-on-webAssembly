@@ -1,0 +1,165 @@
+interface Common
+
+service testCache (
+    input {
+        String sku;
+        String price;
+    }
+    output {
+        String firstKeyExists;
+        String secondKeyExists;
+        String storedPrice;
+        String[] cachedSkus;
+        String removedPrice;
+        String undeclaredError;
+    }
+) {
+    INVOKE pub.cache.atomic:putIfAbsent {
+        input {
+            mapSource {
+                String sku;
+                String price;
+            }
+            mapTarget {
+                String cacheManagerName;
+                String cacheName;
+                String key;
+                String value;
+            }
+            set cacheManagerName = "TestMgr";
+            set cacheName = "TestCache";
+            copy sku -> key;
+            copy price -> value;
+        }
+        output {
+            mapSource {
+                String keyExists;
+            }
+            mapTarget {
+                String firstKeyExists;
+            }
+            copy keyExists -> firstKeyExists;
+        }
+    }
+    INVOKE pub.cache.atomic:putIfAbsent {
+        input {
+            mapSource {
+                String sku;
+            }
+            mapTarget {
+                String cacheManagerName;
+                String cacheName;
+                String key;
+                String value;
+            }
+            set cacheManagerName = "TestMgr";
+            set cacheName = "TestCache";
+            copy sku -> key;
+            set value = "other";
+        }
+        output {
+            mapSource {
+                String keyExists;
+                String oldValue;
+            }
+            mapTarget {
+                String secondKeyExists;
+                String storedPrice;
+            }
+            copy keyExists -> secondKeyExists;
+            copy oldValue -> storedPrice;
+        }
+    }
+    INVOKE pub.cache:getKeys {
+        input {
+            mapTarget {
+                String cacheManagerName;
+                String cacheName;
+            }
+            set cacheManagerName = "TestMgr";
+            set cacheName = "TestCache";
+        }
+        output {
+            mapSource {
+                String[] keys;
+            }
+            mapTarget {
+                String[] cachedSkus;
+            }
+            copy keys -> cachedSkus;
+        }
+    }
+    INVOKE pub.cache:remove {
+        input {
+            mapSource {
+                String sku;
+            }
+            mapTarget {
+                String cacheManagerName;
+                String cacheName;
+                String key;
+            }
+            set cacheManagerName = "TestMgr";
+            set cacheName = "TestCache";
+            copy sku -> key;
+        }
+        output {
+            mapSource {
+                String removed;
+            }
+            mapTarget {
+                String removedPrice;
+            }
+            copy removed -> removedPrice;
+        }
+    }
+    TRY {
+        INVOKE pub.cache:get {
+            input {
+                mapSource {
+                    String sku;
+                }
+                mapTarget {
+                    String cacheManagerName;
+                    String cacheName;
+                    String key;
+                }
+                set cacheManagerName = "TestMgr";
+                set cacheName = "NotDeclared";
+                copy sku -> key;
+            }
+        }
+    } CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String undeclaredError;
+                }
+                copy failureMessage -> undeclaredError;
+            }
+        }
+    }
+    MAP {
+        mapSource {
+            String cacheManagerName;
+            String cacheName;
+            String key;
+            String value;
+            String keyExists;
+            String oldValue;
+            String[] keys;
+            String removed;
+        }
+        drop cacheManagerName;
+        drop cacheName;
+        drop key;
+        drop value;
+        drop keyExists;
+        drop oldValue;
+        drop keys;
+        drop removed;
+    }
+}

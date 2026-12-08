@@ -1,0 +1,296 @@
+interface Common
+
+service testStorage (
+    input {
+        String name;
+    }
+    output {
+        String addNew;
+        String addExisting;
+        String addExistingError;
+        String fetchedName;
+        String[] allKeys;
+        String removed;
+        String removedAgain;
+        String afterRemove;
+        String deletedCount;
+        String closedError;
+    }
+) {
+    INVOKE pub.storage:registerStore {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+    }
+    INVOKE pub.storage:put {
+        input {
+            mapSource {
+                String name;
+            }
+            mapTarget {
+                String storeName;
+                String key;
+                record value {
+                    String name;
+                };
+            }
+            set storeName = "orders";
+            set key = "a";
+            copy name -> value/name;
+        }
+    }
+    INVOKE pub.storage:add {
+        input {
+            mapSource {
+                String name;
+            }
+            mapTarget {
+                String storeName;
+                String key;
+                record value {
+                    String name;
+                };
+            }
+            set storeName = "orders";
+            set key = "b";
+            copy name -> value/name;
+        }
+        output {
+            mapSource {
+                String result;
+            }
+            mapTarget {
+                String addNew;
+            }
+            copy result -> addNew;
+        }
+    }
+    INVOKE pub.storage:add {
+        input {
+            mapSource {
+                String name;
+            }
+            mapTarget {
+                String storeName;
+                String key;
+                record value {
+                    String name;
+                };
+            }
+            set storeName = "orders";
+            set key = "a";
+            copy name -> value/name;
+        }
+        output {
+            mapSource {
+                String result;
+                String error;
+            }
+            mapTarget {
+                String addExisting;
+                String addExistingError;
+            }
+            copy result -> addExisting;
+            copy error -> addExistingError;
+        }
+    }
+    INVOKE pub.storage:get {
+        input {
+            mapTarget {
+                String storeName;
+                String key;
+            }
+            set storeName = "orders";
+            set key = "a";
+        }
+        output {
+            mapSource {
+                record value {
+                    String name;
+                };
+            }
+            mapTarget {
+                String fetchedName;
+            }
+            copy value/name -> fetchedName;
+        }
+    }
+    INVOKE pub.storage:keys {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+        output {
+            mapSource {
+                String[] keys;
+            }
+            mapTarget {
+                String[] allKeys;
+            }
+            copy keys -> allKeys;
+        }
+    }
+    INVOKE pub.storage:remove {
+        input {
+            mapTarget {
+                String storeName;
+                String key;
+            }
+            set storeName = "orders";
+            set key = "a";
+        }
+        output {
+            mapSource {
+                String result;
+            }
+            mapTarget {
+                String removed;
+            }
+            copy result -> removed;
+        }
+    }
+    INVOKE pub.storage:remove {
+        input {
+            mapTarget {
+                String storeName;
+                String key;
+            }
+            set storeName = "orders";
+            set key = "a";
+        }
+        output {
+            mapSource {
+                String result;
+            }
+            mapTarget {
+                String removedAgain;
+            }
+            copy result -> removedAgain;
+        }
+    }
+    INVOKE pub.storage:keys {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+        output {
+            mapSource {
+                String[] keys;
+            }
+            mapTarget {
+                String[] keysAfter;
+            }
+            copy keys -> keysAfter;
+        }
+    }
+    INVOKE pub.list:sizeOfList {
+        input {
+            mapSource {
+                String[] keysAfter;
+            }
+            mapTarget {
+                String[] fromList;
+            }
+            copy keysAfter -> fromList;
+        }
+        output {
+            mapSource {
+                String size;
+            }
+            mapTarget {
+                String afterRemove;
+            }
+            copy size -> afterRemove;
+        }
+    }
+    INVOKE pub.storage:closeStore {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+    }
+    TRY {
+        INVOKE pub.storage:get {
+            input {
+                mapTarget {
+                    String storeName;
+                    String key;
+                }
+                set storeName = "orders";
+                set key = "b";
+            }
+        }
+    } CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String closedError;
+                }
+                copy failureMessage -> closedError;
+            }
+        }
+    }
+    INVOKE pub.storage:registerStore {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+    }
+    INVOKE pub.storage:deleteStore {
+        input {
+            mapTarget {
+                String storeName;
+            }
+            set storeName = "orders";
+        }
+        output {
+            mapSource {
+                String count;
+            }
+            mapTarget {
+                String deletedCount;
+            }
+            copy count -> deletedCount;
+        }
+    }
+    MAP {
+        mapSource {
+            String storeName;
+            String key;
+            record value {
+                String name;
+            };
+            String result;
+            String error;
+            String[] keys;
+            String[] keysAfter;
+            String[] fromList;
+            String size;
+            String count;
+        }
+        drop storeName;
+        drop key;
+        drop value;
+        drop result;
+        drop error;
+        drop keys;
+        drop keysAfter;
+        drop fromList;
+        drop size;
+        drop count;
+    }
+}

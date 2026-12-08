@@ -1,0 +1,44 @@
+[
+    {
+        "name":  "put, add, get, keys, remove, closeStore and deleteStore",
+        "input":  {
+                      "name":  "Ada"
+                  },
+        "expectedOutput":  {
+                               "addNew":  "true",
+                               "addExisting":  "false",
+                               "addExistingError":  "Key \u0027a\u0027 already exists in store \u0027orders\u0027",
+                               "fetchedName":  "Ada",
+                               "allKeys":  [
+                                               "a",
+                                               "b"
+                                           ],
+                               "removed":  "true",
+                               "removedAgain":  "false",
+                               "afterRemove":  "1",
+                               "deletedCount":  "1",
+                               "closedError":  "Store \u0027orders\u0027 is closed"
+                           }
+    },
+    {
+        "name":  "a second run starts with empty stores (same results, so nothing leaks between runs)",
+        "input":  {
+                      "name":  "Grace"
+                  },
+        "expectedOutput":  {
+                               "addNew":  "true",
+                               "addExisting":  "false",
+                               "addExistingError":  "Key \u0027a\u0027 already exists in store \u0027orders\u0027",
+                               "fetchedName":  "Grace",
+                               "allKeys":  [
+                                               "a",
+                                               "b"
+                                           ],
+                               "removed":  "true",
+                               "removedAgain":  "false",
+                               "afterRemove":  "1",
+                               "deletedCount":  "1",
+                               "closedError":  "Store \u0027orders\u0027 is closed"
+                           }
+    }
+]

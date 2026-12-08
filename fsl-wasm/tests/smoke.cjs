@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run, check, supportedServices, hasRegex } = require('../pkg/node/fsl_wasm.js');
+const { run, check, supportedServices, hasRegex, configureCaches, resetCaches } = require('../pkg/node/fsl_wasm.js');
 
 const examples = path.join(__dirname, '../../.bob/skills/wm-integration-skills/skills/flow/examples/basic');
 const flow = (rel) => fs.readFileSync(path.join(examples, rel), 'utf8');
@@ -18,7 +18,7 @@ function test(name, fn) {
 
 test('lists the supported services', () => {
   const names = supportedServices();
-  assert.equal(names.length, 113);
+  assert.equal(names.length, 169);
   assert.ok(names.includes('pub.math:addInts'));
   assert.ok(names.includes('pub.math:addObjects'));
   assert.ok(names.includes('pub.math:roundNumber'));
@@ -26,6 +26,80 @@ test('lists the supported services', () => {
   assert.ok(names.includes('pub.hashtable:put'));
   assert.ok(names.includes('pub.xml:xmlStringToXMLNode'));
   assert.ok(names.includes('pub.json:documentToJSONString'));
+  assert.ok(names.includes('pub.json.schema:validate'));
+  assert.ok(names.includes('pub.storage:put'));
+  assert.ok(names.includes('pub.storage:get'));
+  assert.ok(names.includes('pub.cache:get'));
+  assert.ok(names.includes('pub.cache.lock:acquireLock'));
+  assert.ok(names.includes('pub.compress:compressData'));
+  assert.ok(names.includes('pub.compress:decompressData'));
+  assert.ok(!names.includes('pub.cache:search'));
+});
+
+test('pub.cache keeps its contents between runs and needs declared caches', () => {
+  const flowOf = (body) => `service c (output { String there; Document got; }) { ${body} }`;
+  const put = flowOf(`INVOKE pub.cache:put {
+    input { set cacheManagerName = "M"; set cacheName = "C"; set key = "k"; set value = { n: 7 }; }
+  }`);
+  const get = flowOf(`INVOKE pub.cache:get {
+    input { set cacheManagerName = "M"; set cacheName = "C"; set key = "k"; }
+    output { copy value -> got; }
+  }`);
+  configureCaches('{"M": ["C"]}');
+  run(put, '{}');
+  assert.deepEqual(JSON.parse(run(get, '{}')).output.got, { n: 7 });
+  resetCaches();
+  assert.equal(JSON.parse(run(get, '{}')).output.got ?? null, null);
+  assert.throws(() => run(put.replace('"C"', '"Nope"'), '{}'), /Nope/);
+  configureCaches('{"M": ["C"]}');
+  assert.throws(() => configureCaches('[]'), /cache configuration/);
+  assert.throws(() => configureCaches('not json'), /not valid JSON/);
+  configureCaches('{}');
+});
+
+test('pub.storage stores and retrieves in-memory documents in WebAssembly', () => {
+  const src = `service testStorage (output { Document retrieved; }) {
+    INVOKE pub.storage:put {
+      input {
+        set storeName = "sessionStore";
+        set key = "user-123";
+        set value = { username: "Alice", role: "admin" };
+      }
+    }
+    INVOKE pub.storage:get {
+      input {
+        set storeName = "sessionStore";
+        set key = "user-123";
+      }
+      output { copy value -> retrieved; }
+    }
+  }`;
+  const r = JSON.parse(run(src, '{}'));
+  assert.deepEqual(r.output.retrieved, { username: 'Alice', role: 'admin' });
+});
+
+test('pub.json.schema:validate validates JSON against schema in WebAssembly', () => {
+  const src = `service testSchema (output { String isValid; recordList errors; }) {
+    INVOKE pub.json.schema:validate { }
+  }`;
+  const schema = JSON.stringify({
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' }, count: { type: 'integer' } }
+  });
+  const validRes = JSON.parse(run(src, JSON.stringify({
+    jsonString: JSON.stringify({ name: 'Widget', count: 5 }),
+    schemaPath: schema
+  })));
+  assert.equal(validRes.output.isValid, 'true');
+  assert.deepEqual(validRes.output.errors, []);
+
+  const invalidRes = JSON.parse(run(src, JSON.stringify({
+    jsonString: JSON.stringify({ count: 'five' }),
+    schemaPath: schema
+  })));
+  assert.equal(invalidRes.output.isValid, 'false');
+  assert.ok(invalidRes.output.errors.length > 0);
 });
 
 test('MAPFOREACH maps and filters array elements in WebAssembly', () => {
@@ -116,6 +190,45 @@ test('bad input JSON and bad flow text are reported as errors', () => {
   assert.throws(() => check('service s { MAP { '), (err) => {
     return err.message.includes('ParseError') && err.message.includes(' | ') && err.message.includes('^');
   });
+});
+
+test('pub.compress compresses and decompresses bytes in WebAssembly', () => {
+  const src = `service s (output { String ok; }) {
+    INVOKE pub.compress:compressData {
+      input {
+        set compressionScheme = "gzip";
+        set loadAs = "bytes";
+        mapTarget { Document data { } }
+        set data/string = "hello wasm";
+      }
+      output {
+        mapSource { Document compressedData { } }
+        copy compressedData/bytes -> gz;
+      }
+    }
+    INVOKE pub.compress:decompressData {
+      input {
+        set compressionScheme = "gzip";
+        set loadAs = "bytes";
+        mapTarget { Document data { } }
+        copy gz -> data/bytes;
+      }
+      output {
+        mapSource { Document decompressedData { } }
+        copy decompressedData/bytes -> rawBytes;
+      }
+    }
+    INVOKE pub.string:bytesToString {
+      input { copy rawBytes -> bytes; set encoding = "UTF-8"; }
+      output { copy string -> back; }
+    }
+    INVOKE pub.string:compareStrings {
+      input { set inString1 = "hello wasm"; copy back -> inString2; }
+      output { copy isEqual -> ok; }
+    }
+  }`;
+  const r = JSON.parse(run(src, '{}'));
+  assert.equal(r.output.ok, 'true');
 });
 
 test('pub.xml and pub.json convert XML to JSON in WebAssembly', () => {

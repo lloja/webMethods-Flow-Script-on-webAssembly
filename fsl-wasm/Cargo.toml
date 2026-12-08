@@ -16,6 +16,8 @@ regex = []
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 wasm-bindgen = "0.2"
+# gzip / deflate for pub.compress:compressData and pub.compress:decompressData
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [profile.release]
 opt-level = "s"

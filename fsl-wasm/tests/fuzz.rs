@@ -443,10 +443,11 @@ fn parser_survives_mutated_flows() {
 #[test]
 fn parser_survives_every_prefix_of_every_flow() {
     // Truncation at each character is the cheapest way to hit every "unexpected end" path.
+    // Long flows (the cost is quadratic) are cut at about 5,000 points instead of every character.
     let mut findings = Findings::default();
     for flow in corpus() {
         let chars: Vec<char> = flow.chars().collect();
-        for end in 0..chars.len() {
+        for end in (0..chars.len()).step_by((chars.len() / 5_000).max(1)) {
             let src: String = chars[..end].iter().collect();
             guarded(
                 &mut findings,

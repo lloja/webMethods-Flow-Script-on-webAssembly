@@ -1,0 +1,152 @@
+[
+  {
+    "name": "8 read after close",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "3",
+      "secondLength": "3"
+    },
+    "expectedOutput": {
+      "Read1": "3",
+      "Text1": "qsa\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+      "Read2": "3",
+      "Text2": "swd\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+      "Rest": "w"
+    }
+  },
+  {
+    "name": "8 read with an offset",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "3",
+      "secondLength": "3",
+      "offset": "3"
+    },
+    "expectedOutput": {
+      "Read1": "3",
+      "Text1": "\u0000\u0000\u0000qsa\u0000\u0000\u0000\u0000",
+      "Read2": "3",
+      "Text2": "\u0000\u0000\u0000swd\u0000\u0000\u0000\u0000",
+      "Rest": "w"
+    }
+  },
+  {
+    "name": "8 read longer than the buffer",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "11",
+      "secondLength": "3"
+    },
+    "expectedError": "[ISS.0086.9206] 'offset' + 'length' cannot exceed the size of 'buffer'."
+  },
+  {
+    "name": "8 read to the end of the stream",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "7",
+      "secondLength": "3"
+    },
+    "expectedOutput": {
+      "Read1": "7",
+      "Text1": "qsaswdw\u0000\u0000\u0000",
+      "Read2": "-1",
+      "Text2": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+      "Rest": ""
+    }
+  },
+  {
+    "name": "8 negative offset",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "3",
+      "secondLength": "3",
+      "offset": "-1"
+    },
+    "expectedError": "[ISS.0086.9205] If 'offset' is supplied, it must be zero (0) or greater."
+  },
+  {
+    "name": "8 length that is not a number",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "8",
+      "inputStreamLength": "x",
+      "secondLength": "3"
+    },
+    "expectedError": "java.text.ParseException: Unparseable number: \"x\""
+  },
+  {
+    "name": "9 mark, reset and skip after close",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "9",
+      "inputStreamLength": "3",
+      "skipLength": "1",
+      "markLimit": "5"
+    },
+    "expectedOutput": {
+      "Skipped": "1",
+      "Read1": "3",
+      "Supported": "true",
+      "Rest": "wdw"
+    }
+  },
+  {
+    "name": "9 empty mark limit",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "9",
+      "inputStreamLength": "3",
+      "skipLength": "1",
+      "markLimit": ""
+    },
+    "expectedError": "[ISS.0086.9272] limit cannot be empty"
+  },
+  {
+    "name": "16 markSupported with a stream and a reader",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "16"
+    },
+    "expectedOutput": {
+      "Supported": "false"
+    }
+  },
+  {
+    "name": "17 a closed reader",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "17",
+      "inputStreamLength": "3"
+    },
+    "expectedError": "java.io.IOException: Stream closed"
+  },
+  {
+    "name": "18 reset on a reader without a mark",
+    "input": {
+      "string": "qsaswdw",
+      "bufferLength": "10",
+      "case": "18",
+      "inputStreamLength": "3"
+    },
+    "expectedOutput": {
+      "LengthRead1": "3",
+      "Chars1": "qsa",
+      "Rest": "qsaswdw"
+    }
+  }
+]

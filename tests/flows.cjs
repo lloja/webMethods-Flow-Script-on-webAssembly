@@ -6,10 +6,14 @@
 //   [{ "name": "...", "input": {...}, "expectedOutput": {...} },
 //    { "name": "...", "input": {...}, "expectedError": "text the error message contains" }]
 // `expectedOutput` is compared (deep equal) with the `output` of the run result.
+//
+// Flows that use pub.cache need cache managers and caches. Declare them in
+// output/<ServiceName>/tests/caches.json as { "<cacheManagerName>": ["<cacheName>", ...] }.
+// Before every case the declarations are applied again, so each case starts with empty caches.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
+const { run, configureCaches } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
 
 const OUTPUT_DIR = path.join(__dirname, '../output');
 const only = process.argv.slice(2);
@@ -41,8 +45,11 @@ for (const name of fs.readdirSync(OUTPUT_DIR).sort()) {
     continue;
   }
   const source = fs.readFileSync(flowFile, 'utf8');
+  const cachesFile = path.join(OUTPUT_DIR, name, 'tests', 'caches.json');
+  const caches = fs.existsSync(cachesFile) ? fs.readFileSync(cachesFile, 'utf8') : '{}';
   for (const c of JSON.parse(fs.readFileSync(casesFile, 'utf8'))) {
     try {
+      configureCaches(caches);
       runCase(source, c);
       passed += 1;
       console.log(`ok - ${name}: ${c.name}`);

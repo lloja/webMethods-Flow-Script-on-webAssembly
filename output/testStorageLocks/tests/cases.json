@@ -1,0 +1,152 @@
+[
+    {
+        "name": "lock an entry, list it, unlock it",
+        "input": {
+            "case": "1",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "1",
+            "Listed2": "0",
+            "Target": "locktest_k1",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Share": "1"
+        }
+    },
+    {
+        "name": "lock the whole store (no key), list it, unlock it",
+        "input": {
+            "case": "2",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "1",
+            "Listed2": "0",
+            "Target": "locktest",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Share": "1"
+        }
+    },
+    {
+        "name": "lock the same entry twice (never blocks here), unlock once",
+        "input": {
+            "case": "3",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "1",
+            "Target": "locktest_k1",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Target2": "locktest_k1",
+            "Type2": "EXCLUSIVE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Share": "1",
+            "Share2": "1"
+        }
+    },
+    {
+        "name": "unlock an entry that is not locked (no error here)",
+        "input": {
+            "case": "4",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "0"
+        }
+    },
+    {
+        "name": "put on a locked entry (the lock stays here; the server releases it)",
+        "input": {
+            "case": "5",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "1",
+            "Target": "locktest_k1",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Share": "1"
+        }
+    },
+    {
+        "name": "releaseLocks with the holder of the first lock",
+        "input": {
+            "case": "6",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "0",
+            "Target": "locktest",
+            "Type": "SHARE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000002",
+            "Target2": "locktest",
+            "Type2": "SHARE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Released": 4,
+            "Share": "1",
+            "Share2": "1"
+        }
+    },
+    {
+        "name": "get with lockMode (no lock is taken here)",
+        "input": {
+            "case": "7",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "0",
+            "Listed2": "0",
+            "Value": "Ada"
+        }
+    },
+    {
+        "name": "lock an entry, list every lock (no target)",
+        "input": {
+            "case": "8",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "0",
+            "Target": "locktest_k1",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Target2": "locktest",
+            "Type2": "SHARE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Share": "1",
+            "Share2": "1"
+        }
+    },
+    {
+        "name": "lock the store and an entry of it, list every lock",
+        "input": {
+            "case": "9",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "1",
+            "Target": "locktest",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Target2": "locktest_k1",
+            "Type2": "EXCLUSIVE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Share": "1",
+            "Share2": "1"
+        }
+    }
+]

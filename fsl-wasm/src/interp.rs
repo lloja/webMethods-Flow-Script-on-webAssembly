@@ -74,6 +74,9 @@ pub fn run_with(svc: &Service, input: Value, trace: bool) -> Result<RunResult, F
         _ => return Err(FlowError::flow("the input must be a JSON object")),
     };
     crate::jsoniter::reset();
+    crate::iostreams::reset_all();
+    crate::storage::reset_all();
+    crate::cache::start_run();
     let mut rt = Runtime {
         pipe,
         last_error: None,

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::decimal::{Dec, Mode};
 use crate::error::FlowError;
 use crate::value::{java_double_string, parse_num, to_text};
-use crate::{collections, datetime, host, pipeline, textutil, xml};
+use crate::{collections, datetime, host, iostreams, pipeline, textutil, xml};
 
 pub const SUPPORTED: &[&str] = &[
     "pub.string:concat",
@@ -72,6 +72,20 @@ pub const SUPPORTED: &[&str] = &[
     "pub.list:listToArray",
     "pub.list:vectorToArray",
     "pub.io:stringToStream",
+    "pub.io:bytesToStream",
+    "pub.io:streamToBytes",
+    "pub.io:streamToString",
+    "pub.io:createByteArray",
+    "pub.io:stringToReader",
+    "pub.io:streamToReader",
+    "pub.io:readerToString",
+    "pub.io:read",
+    "pub.io:readAsString",
+    "pub.io:skip",
+    "pub.io:mark",
+    "pub.io:reset",
+    "pub.io:markSupported",
+    "pub.io:close",
     "pub.utils:deepClone",
     "pub.utils:generateUUID",
     "pub.flow:getLastError",
@@ -85,6 +99,7 @@ pub const SUPPORTED: &[&str] = &[
     "pub.json:getArrayIterator",
     "pub.json:getNextBatch",
     "pub.json:closeArrayIterator",
+    "pub.json.schema:validate",
     "pub.xml:xmlStringToXMLNode",
     "pub.xml:xmlStringToEnhancedXMLNode",
     "pub.xml:xmlNodeToDocument",
@@ -122,6 +137,47 @@ pub const SUPPORTED: &[&str] = &[
     "pub.document:XMLValuesToDocument",
     "pub.document:documentToBytes",
     "pub.document:bytesToDocument",
+    "pub.storage:registerStore",
+    "pub.storage:put",
+    "pub.storage:add",
+    "pub.storage:get",
+    "pub.storage:remove",
+    "pub.storage:keys",
+    "pub.storage:deleteStore",
+    "pub.storage:closeStore",
+    "pub.storage:lock",
+    "pub.storage:unlock",
+    "pub.storage:listLocks",
+    "pub.storage:releaseLocks",
+    "pub.storage:startup",
+    "pub.storage:shutdown",
+    "pub.cache:containsKey",
+    "pub.cache:get",
+    "pub.cache:getAll",
+    "pub.cache:getKeys",
+    "pub.cache:put",
+    "pub.cache:putAll",
+    "pub.cache:remove",
+    "pub.cache:removeAll",
+    "pub.cache.admin:clearAllCaches",
+    "pub.cache.admin:clearCache",
+    "pub.cache.admin:disableCache",
+    "pub.cache.admin:enableCache",
+    "pub.cache.admin:evictExpiredElements",
+    "pub.cache.admin:isCacheDisabled",
+    "pub.cache.atomic:putIfAbsent",
+    "pub.cache.atomic:remove",
+    "pub.cache.atomic:replace",
+    "pub.cache.atomic:replaceIfKeyExists",
+    "pub.cache.bulk:isClusterBulkLoadEnabled",
+    "pub.cache.bulk:isNodeBulkLoadEnabled",
+    "pub.cache.bulk:setNodeBulkLoadEnabled",
+    "pub.cache.bulk:waitUntilClusterBulkLoadComplete",
+    "pub.cache.lock:acquireLock",
+    "pub.cache.lock:isLockedByCurrentThread",
+    "pub.cache.lock:releaseLock",
+    "pub.compress:compressData",
+    "pub.compress:decompressData",
 ];
 
 pub(crate) type Res = Result<(), FlowError>;
@@ -156,7 +212,20 @@ fn dispatch(
             };
             set(p, "value", v)
         }
-        "pub.string:length" => map_in(p, |t| Some(t.chars().count().to_string())),
+        // Java `String.length()` counts UTF-16 units; with `encoding` it counts bytes.
+        "pub.string:length" => {
+            let n = match opt(p, "inString") {
+                None => Value::Null,
+                Some(t) => {
+                    let n = match opt(p, "encoding").filter(|e| !e.trim().is_empty()) {
+                        Some(e) => textutil::encode_text(&t, &e)?.len(),
+                        None => t.encode_utf16().count(),
+                    };
+                    Value::String(n.to_string())
+                }
+            };
+            set(p, "value", n)
+        }
         "pub.string:toUpper" => map_in(p, |t| Some(t.to_uppercase())),
         "pub.string:toLower" => map_in(p, |t| Some(t.to_lowercase())),
         // `type` is ignored: both ends are always trimmed.
@@ -593,12 +662,69 @@ fn dispatch(
             };
             check_generated_size(text.len())?;
             let bytes = textutil::encode_text(&text, &s(p, "encoding"))?;
-            let stream = json!({
-                "$type": STREAM_TYPE,
-                "bytes": textutil::base64_encode(&bytes, false),
-            });
-            set(p, "inputStream", stream)
+            set(p, "inputStream", iostreams::new_stream(bytes)?)
         }
+        "pub.io:bytesToStream" => {
+            let bytes = match p.get("bytes") {
+                None | Some(Value::Null) => return Err(FlowError::service("bytes is missing")),
+                Some(v) => textutil::value_to_bytes(v)?,
+            };
+            // `new ByteArrayInputStream(buf, offset, length)`: offset and length are clamped.
+            let offset = index(p, "offset")?.unwrap_or(0).min(bytes.len());
+            let end = match index(p, "length")? {
+                Some(n) => offset.saturating_add(n).min(bytes.len()),
+                None => bytes.len(),
+            };
+            set(
+                p,
+                "stream",
+                iostreams::new_stream(bytes[offset..end].to_vec())?,
+            )
+        }
+        "pub.io:streamToBytes" => {
+            let bytes = iostreams::required_rest(p, "stream")?;
+            set(p, "bytes", textutil::bytes_to_value(&bytes))
+        }
+        "pub.io:streamToString" => {
+            let bytes = iostreams::required_rest(p, "inputStream")?;
+            let v = textutil::decode_bytes(&bytes, &s(p, "encoding"))?;
+            out(p, "string", v)
+        }
+        "pub.io:createByteArray" => {
+            let n = index(p, "length")?.ok_or_else(|| FlowError::service("length is missing"))?;
+            // A byte array is a JSON array of numbers here, much larger than its length suggests.
+            if n > MAX_BYTE_ARRAY {
+                return Err(FlowError::service(format!(
+                    "the byte array would hold {n} bytes, more than the limit of {MAX_BYTE_ARRAY}"
+                )));
+            }
+            set(p, "bytes", textutil::bytes_to_value(&vec![0u8; n]))
+        }
+        "pub.io:stringToReader" => {
+            let text = match p.get("string") {
+                Some(Value::Null) | None => return Err(FlowError::service("string is missing")),
+                Some(v) => to_text(v),
+            };
+            check_generated_size(text.len())?;
+            set(p, "reader", iostreams::new_reader(&text, true)?)
+        }
+        "pub.io:streamToReader" => {
+            let bytes = iostreams::required_rest(p, "inputStream")?;
+            let text = textutil::decode_bytes(&bytes, &s(p, "encoding"))?;
+            // An `InputStreamReader`: it cannot be marked.
+            set(p, "reader", iostreams::new_reader(&text, false)?)
+        }
+        "pub.io:readerToString" => {
+            let text = iostreams::reader_rest(p, "reader")?;
+            out(p, "string", text)
+        }
+        "pub.io:read" => iostreams::read(p),
+        "pub.io:readAsString" => iostreams::read_as_string(p),
+        "pub.io:skip" => iostreams::skip(p),
+        "pub.io:mark" => iostreams::mark(p),
+        "pub.io:reset" => iostreams::reset(p),
+        "pub.io:markSupported" => iostreams::mark_supported(p),
+        "pub.io:close" => iostreams::close(p),
 
         // ----- pub.utils -------------------------------------------------------------------
         "pub.utils:deepClone" => {
@@ -827,12 +953,97 @@ fn dispatch(
             };
             set(p, "document", doc)
         }
+        "pub.json.schema:validate" => {
+            let instance = if let Some(val) = p.get("jsonString") {
+                let text = to_text(val);
+                if text.trim().is_empty() {
+                    return Err(FlowError::service("Invalid JSON string: empty input"));
+                }
+                serde_json::from_str::<Value>(&text)
+                    .map_err(|e| FlowError::service(format!("Invalid JSON string: {e}")))?
+            } else if let Some(stream_val) = p.get("jsonStream") {
+                let text = match stream_text(Some(stream_val))? {
+                    Some(t) => t,
+                    None => to_text(stream_val),
+                };
+                if text.trim().is_empty() {
+                    return Err(FlowError::service("Invalid JSON stream: empty input"));
+                }
+                serde_json::from_str::<Value>(&text)
+                    .map_err(|e| FlowError::service(format!("Invalid JSON stream: {e}")))?
+            } else if let Some(doc_val) = p.get("jsonDocument") {
+                doc_val.clone()
+            } else {
+                return Err(FlowError::service(
+                    "One of jsonString, jsonStream, or jsonDocument must be provided",
+                ));
+            };
 
-        // ----- pub.date, pub.hashtable, pub.document: own modules --------------------------
+            let schema_str = {
+                let sp = s(p, "schemaPath");
+                if !sp.is_empty() {
+                    sp
+                } else {
+                    s(p, "conformsTo")
+                }
+            };
+
+            let schema_val: Value = if !schema_str.trim().is_empty() {
+                if let Ok(v) = serde_json::from_str::<Value>(&schema_str) {
+                    v
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        if let Ok(content) = std::fs::read_to_string(&schema_str) {
+                            serde_json::from_str::<Value>(&content).map_err(|e| {
+                                FlowError::service(format!(
+                                    "Invalid JSON schema in {schema_str}: {e}"
+                                ))
+                            })?
+                        } else {
+                            return Err(FlowError::service(format!(
+                                "Failed to load JSON schema from '{schema_str}'"
+                            )));
+                        }
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        return Err(FlowError::service(format!(
+                            "Invalid JSON schema or unresolved schemaPath: '{schema_str}'"
+                        )));
+                    }
+                }
+            } else if let Some(schema_obj) = p.get("schema").or_else(|| p.get("jsonSchema")) {
+                schema_obj.clone()
+            } else {
+                return Err(FlowError::service("schemaPath or conformsTo is required"));
+            };
+
+            let errors = crate::jsonschema::validate(&instance, &schema_val)?;
+            let is_valid = errors.is_empty();
+            let err_values: Vec<Value> = errors.into_iter().map(|e| e.to_value()).collect();
+
+            out(
+                p,
+                "isValid",
+                if is_valid {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                },
+            )?;
+            set(p, "errors", Value::Array(err_values))?;
+            Ok(())
+        }
+
+        // ----- pub.date, pub.hashtable, pub.document, pub.storage: own modules -------------
         n if n.starts_with("pub.date:") => datetime::call(n, p),
         n if n.starts_with("pub.hashtable:") || n.starts_with("pub.document:") => {
             collections::call(n, p)
         }
+        n if n.starts_with("pub.storage:") => crate::storage::call(n, p),
+        n if n.starts_with("pub.cache") => crate::cache::call(n, p),
+        n if n.starts_with("pub.compress:") => crate::compress::call(n, p),
 
         other => Err(FlowError::service(format!("{other} has no implementation"))),
     }
@@ -840,21 +1051,12 @@ fn dispatch(
 
 // ----- helpers ---------------------------------------------------------------------------
 
-/// `$type` of the value `pub.io:stringToStream` returns: a byte stream, held as its bytes in
-/// Base64 (`{"$type": "inputStream", "bytes": "..."}`). A stream here has no read position; a
-/// service that takes a stream reads all of it.
-const STREAM_TYPE: &str = "inputStream";
-
-/// The text of a stream value read as UTF-8, or `None` when the value is not a stream.
+/// The rest of a stream value read as UTF-8 text (the stream is then at its end), or `None` when
+/// the value is not a stream.
 pub(crate) fn stream_text(v: Option<&Value>) -> Result<Option<String>, FlowError> {
-    let Some(o) = v.and_then(Value::as_object) else {
+    let Some(bytes) = iostreams::take_rest(v)? else {
         return Ok(None);
     };
-    if o.get("$type").and_then(Value::as_str) != Some(STREAM_TYPE) {
-        return Ok(None);
-    }
-    let encoded = o.get("bytes").and_then(Value::as_str).unwrap_or("");
-    let bytes = textutil::base64_decode(encoded);
     String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| FlowError::service("the stream is not valid UTF-8 text"))
@@ -989,6 +1191,9 @@ fn is_java_double(text: &str) -> bool {
 /// (for example the `length` of `pub.string:padLeft`). Larger requests are a service error
 /// instead of an allocation failure, which would abort the whole WebAssembly instance.
 const MAX_GENERATED_TEXT: usize = 10_000_000;
+
+/// Most bytes `pub.io:createByteArray` creates.
+const MAX_BYTE_ARRAY: usize = 1_000_000;
 
 fn check_generated_size(size: usize) -> Res {
     if size > MAX_GENERATED_TEXT {
@@ -1375,6 +1580,22 @@ mod tests {
         )
         .is_err());
     }
+    #[test]
+    fn string_length_counts_utf16_units_or_bytes() {
+        let r = run("pub.string:length", json!({"inString": "h\u{e9}llo"})).unwrap();
+        assert_eq!(r["value"], "5");
+        // an astral character is two UTF-16 units in Java
+        let r = run("pub.string:length", json!({"inString": "\u{1F600}"})).unwrap();
+        assert_eq!(r["value"], "2");
+        let r = run(
+            "pub.string:length",
+            json!({"inString": "h\u{e9}llo", "encoding": "UTF-8"}),
+        )
+        .unwrap();
+        assert_eq!(r["value"], "6");
+        let r = run("pub.string:length", json!({})).unwrap();
+        assert!(r["value"].is_null());
+    }
 
     #[test]
     fn string_predicates() {
@@ -1415,6 +1636,26 @@ mod tests {
         assert_eq!(ok(r), "false");
         let r = run("pub.string:isDate", json!({"pattern": "yyyy-MM-dd"})).unwrap();
         assert_eq!(ok(r), "false");
+        // Strict like the server: trailing text and leading blanks pass, out-of-range fields do not.
+        for (text, pattern, expected) in [
+            ("20240105", "yyyyMMdd", "true"),
+            ("2024-01-05", "yyyy-MM-dd HH", "false"),
+            ("2024-02-29x", "yyyy-MM-dd", "true"),
+            ("2024-02-30", "yyyy-MM-dd", "false"),
+            ("2024-13-45", "yyyy-MM-dd", "false"),
+            ("  2024-01-01", "yyyy-MM-dd", "true"),
+            ("2024-01-01  ", "yyyy-MM-dd", "true"),
+            ("2024-02-29", "yyyy-MM-dd", "true"),
+            ("2024-01-01 24:00", "yyyy-MM-dd HH:mm", "false"),
+            ("2024-01-01 0:5", "yyyy-MM-dd H:m", "true"),
+        ] {
+            let r = run(
+                "pub.string:isDate",
+                json!({"inString": text, "pattern": pattern}),
+            )
+            .unwrap();
+            assert_eq!(ok(r), expected, "{text} with {pattern}");
+        }
         assert!(run("pub.string:isDate", json!({"inString": "x"})).is_err());
         assert!(run(
             "pub.string:isDate",
@@ -1843,6 +2084,31 @@ mod tests {
             r5["xmldata"],
             "<root><greeting>Hello WebAssembly</greeting></root>"
         );
+
+        // Schema validation with jsonString
+        let schema = "{\"type\": \"object\", \"required\": [\"name\"], \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}}}";
+        let r_val = run(
+            "pub.json.schema:validate",
+            json!({
+                "jsonString": "{\"name\": \"Alice\", \"age\": 30}",
+                "schemaPath": schema
+            }),
+        )
+        .unwrap();
+        assert_eq!(r_val["isValid"], "true");
+        assert_eq!(r_val["errors"], json!([]));
+
+        // Schema validation with jsonDocument
+        let r_val2 = run(
+            "pub.json.schema:validate",
+            json!({
+                "jsonDocument": {"name": "Bob", "age": "thirty"},
+                "conformsTo": schema
+            }),
+        )
+        .unwrap();
+        assert_eq!(r_val2["isValid"], "false");
+        assert_eq!(r_val2["errors"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -1896,19 +2162,111 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r["document"], json!({"a": [1, 2]}));
-        // the encoding decides the bytes: "é" is two bytes in UTF-8, one in ISO-8859-1
+        // the encoding decides the bytes: "Ã©" is two bytes in UTF-8, one in ISO-8859-1
         let r = run(
             "pub.io:stringToStream",
             json!({"string": "\u{e9}", "encoding": "ISO-8859-1"}),
         )
         .unwrap();
-        assert_eq!(r["inputStream"]["bytes"], "6Q==");
+        let r = run("pub.io:streamToBytes", json!({"stream": r["inputStream"]})).unwrap();
+        assert_eq!(r["bytes"], json!([233]));
         assert!(run("pub.io:stringToStream", json!({})).is_err());
         assert!(run(
             "pub.io:stringToStream",
             json!({"string": "x", "encoding": "UTF-99"})
         )
         .is_err());
+    }
+    #[test]
+    fn io_conversions() {
+        // string -> stream -> bytes -> stream -> string round trip
+        let r = run("pub.io:stringToStream", json!({"string": "h\u{e9}llo"})).unwrap();
+        let r = run("pub.io:streamToBytes", json!({"stream": r["inputStream"]})).unwrap();
+        assert_eq!(r["bytes"], json!([104, 195, 169, 108, 108, 111]));
+        let r = run("pub.io:bytesToStream", json!({"bytes": r["bytes"]})).unwrap();
+        let r = run("pub.io:streamToString", json!({"inputStream": r["stream"]})).unwrap();
+        assert_eq!(r["string"], "h\u{e9}llo");
+        // the encoding is used to decode
+        let r = run("pub.io:bytesToStream", json!({"bytes": [233]})).unwrap();
+        let r = run(
+            "pub.io:streamToString",
+            json!({"inputStream": r["stream"], "encoding": "ISO-8859-1"}),
+        )
+        .unwrap();
+        assert_eq!(r["string"], "\u{e9}");
+        // offset and length select a slice and are clamped, like ByteArrayInputStream
+        let r = run(
+            "pub.io:bytesToStream",
+            json!({"bytes": [1, 2, 3, 4], "offset": "1", "length": "2"}),
+        )
+        .unwrap();
+        let r = run("pub.io:streamToBytes", json!({"stream": r["stream"]})).unwrap();
+        assert_eq!(r["bytes"], json!([2, 3]));
+        let r = run(
+            "pub.io:bytesToStream",
+            json!({"bytes": [1, 2, 3, 4], "offset": "3", "length": "99"}),
+        )
+        .unwrap();
+        let r = run("pub.io:streamToBytes", json!({"stream": r["stream"]})).unwrap();
+        assert_eq!(r["bytes"], json!([4]));
+        assert!(run("pub.io:bytesToStream", json!({})).is_err());
+        assert!(run("pub.io:streamToBytes", json!({"stream": "plain text"})).is_err());
+        assert!(run("pub.io:streamToString", json!({})).is_err());
+    }
+
+    #[test]
+    fn io_readers_and_byte_arrays() {
+        let r = run("pub.io:createByteArray", json!({"length": "3"})).unwrap();
+        assert_eq!(r["bytes"], json!([0, 0, 0]));
+        let r = run("pub.io:createByteArray", json!({"length": "0"})).unwrap();
+        assert_eq!(r["bytes"], json!([]));
+        assert!(run("pub.io:createByteArray", json!({})).is_err());
+        assert!(run("pub.io:createByteArray", json!({"length": "-1"})).is_err());
+        assert!(run("pub.io:createByteArray", json!({"length": "99999999"})).is_err());
+        let r = run("pub.io:stringToReader", json!({"string": "abc"})).unwrap();
+        let r = run("pub.io:readerToString", json!({"reader": r["reader"]})).unwrap();
+        assert_eq!(r["string"], "abc");
+        let r = run("pub.io:stringToStream", json!({"string": "xyz"})).unwrap();
+        let r = run(
+            "pub.io:streamToReader",
+            json!({"inputStream": r["inputStream"]}),
+        )
+        .unwrap();
+        let r = run("pub.io:readerToString", json!({"reader": r["reader"]})).unwrap();
+        assert_eq!(r["string"], "xyz");
+        assert!(run("pub.io:readerToString", json!({})).is_err());
+        assert!(run("pub.io:stringToReader", json!({})).is_err());
+    }
+
+    #[test]
+    fn io_streams_share_their_position_through_the_pipeline() {
+        let r = run("pub.io:stringToStream", json!({"string": "qsaswdw"})).unwrap();
+        let mut p = json!({"stream": r["inputStream"], "length": "3"});
+        p["buffer"] =
+            run("pub.io:createByteArray", json!({"length": "10"})).unwrap()["bytes"].clone();
+        let p = run("pub.io:read", p).unwrap();
+        assert_eq!(p["bytesRead"], "3");
+        // a stream read to the end by streamToString is at its end for read too
+        let r2 = run(
+            "pub.io:streamToString",
+            json!({"inputStream": r["inputStream"]}),
+        )
+        .unwrap();
+        assert_eq!(r2["string"], "swdw");
+        let r3 = run(
+            "pub.io:streamToString",
+            json!({"inputStream": r["inputStream"]}),
+        )
+        .unwrap();
+        assert_eq!(r3["string"], "");
+        let r4 = run("pub.io:markSupported", json!({"stream": r["inputStream"]})).unwrap();
+        assert_eq!(r4["supported"], "true");
+        let r5 = run(
+            "pub.io:close",
+            json!({"inputStream": r["inputStream"], "x": 1}),
+        )
+        .unwrap();
+        assert_eq!(r5, json!({"x": 1}));
     }
 
     #[test]

@@ -1,0 +1,31 @@
+[
+    {
+        "name": "putIfAbsent keeps the first value, getKeys and remove see it, an undeclared cache fails",
+        "input": { "sku": "A-100", "price": "9.99" },
+        "expectedOutput": {
+            "firstKeyExists": "false",
+            "secondKeyExists": "true",
+            "storedPrice": "9.99",
+            "cachedSkus": ["A-100"],
+            "removedPrice": "true",
+            "undeclaredError": "Cache 'NotDeclared' does not exist in cache manager 'TestMgr'"
+        }
+    },
+    {
+        "name": "every case starts with empty caches (same results as the first case)",
+        "input": { "sku": "B-200", "price": "1.50" },
+        "expectedOutput": {
+            "firstKeyExists": "false",
+            "secondKeyExists": "true",
+            "storedPrice": "1.50",
+            "cachedSkus": ["B-200"],
+            "removedPrice": "true",
+            "undeclaredError": "Cache 'NotDeclared' does not exist in cache manager 'TestMgr'"
+        }
+    },
+    {
+        "name": "a missing sku is a missing key",
+        "input": { "price": "1.50" },
+        "expectedError": "Missing Parameter: key"
+    }
+]
