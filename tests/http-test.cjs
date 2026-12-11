@@ -107,6 +107,27 @@ server.listen(TEST_PORT, async () => {
     });
     console.log('ok - generated flows priceOrder, workingDaysBetween, splitCsvLine, filterActiveItems');
 
+    // Test 6: the pub.flow response services change the HTTP reply
+    const call = name => fetch(`http://localhost:${TEST_PORT}/invoke/testHttpResponse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ case: name })
+    });
+    const coded = await call('1');
+    assert.equal(coded.status, 201);
+    assert.equal(coded.statusText, 'Made');
+    assert.equal(coded.headers.get('x-a'), '1');
+    assert.match(coded.headers.get('content-type'), /application\/json/);
+    assert.equal((await coded.json()).output.done, 'json');
+    const replaced = await call('2');
+    assert.equal(replaced.status, 202);
+    assert.equal(replaced.statusText, 'Taken');
+    assert.equal(replaced.headers.get('x-h'), 'v');
+    assert.equal(replaced.headers.get('content-type'), 'text/plain');
+    assert.equal(await replaced.text(), 'hello');
+    assert.equal((await call('3')).status, 500);
+    console.log('ok - setResponseCode, setResponseHeader and setHTTPResponse shape the HTTP reply');
+
     console.log('\nAll HTTP invocation tests passed successfully!');
   } catch (err) {
     console.error('HTTP Test Failed:', err);

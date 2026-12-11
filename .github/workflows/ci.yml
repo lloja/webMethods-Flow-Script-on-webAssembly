@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fsl-wasm
+
+      - name: Format and lint
+        working-directory: fsl-wasm
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests
+        working-directory: fsl-wasm
+        run: cargo test --lib
+
+      # These read the code-generation skill (.bob), which is not in the published copy.
+      - name: Integration and robustness tests (need .bob)
+        if: ${{ hashFiles('.bob/**') != '' }}
+        working-directory: fsl-wasm
+        run: |
+          cargo test --test examples
+          cargo test --test fuzz
+
+      - name: Install wasm-bindgen-cli at the Cargo.lock version
+        run: |
+          $lock = Get-Content fsl-wasm/Cargo.lock -Raw
+          if ($lock -notmatch '(?ms)name = "wasm-bindgen"\s+version = "([^"]+)"') { throw 'wasm-bindgen not found in Cargo.lock' }
+          cargo install wasm-bindgen-cli --version $Matches[1] --locked
+
+      - name: Build the WebAssembly packages
+        working-directory: fsl-wasm
+        run: ./build.ps1
+
+      - name: Smoke test (needs .bob)
+        if: ${{ hashFiles('.bob/**') != '' }}
+        working-directory: fsl-wasm
+        run: node tests/smoke.cjs
+
+      - name: CLI, HTTP server and flow tests
+        run: |
+          node tests/cli-test.cjs
+          node tests/http-test.cjs
+          node tests/flows.cjs

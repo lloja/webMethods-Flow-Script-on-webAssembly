@@ -23,6 +23,7 @@ pub const TRACE_LIMIT: usize = 10_000;
 /// System variables: the 0-based iteration of `LOOP`, `WHILE` and `DO`, and the retry number of `REPEAT`.
 const ITERATION: &str = "$iterationCount";
 const RETRIES: &str = "$retries";
+pub(crate) const SYSTEM_VARS: [&str; 2] = [ITERATION, RETRIES];
 
 #[derive(Debug, Clone)]
 pub struct RunResult {
@@ -30,6 +31,9 @@ pub struct RunResult {
     pub output: Value,
     /// Messages written by `pub.flow:debugLog`.
     pub logs: Vec<String>,
+    /// The HTTP response the `pub.flow:setHTTPResponse` family set, for the host to send; see
+    /// [`crate::httpresp::take`]. `None` when none of them ran.
+    pub response: Option<Value>,
     /// One entry per executed step, in the order the steps finished (a block comes after the
     /// steps inside it). Empty unless the run was started with tracing on.
     pub trace: Vec<TraceEntry>,
@@ -75,7 +79,10 @@ pub fn run_with(svc: &Service, input: Value, trace: bool) -> Result<RunResult, F
     };
     crate::jsoniter::reset();
     crate::iostreams::reset_all();
+    crate::mime::reset();
     crate::storage::reset_all();
+    crate::flowsvc::reset();
+    crate::httpresp::reset();
     crate::cache::start_run();
     let mut rt = Runtime {
         pipe,
@@ -102,6 +109,7 @@ pub fn run_with(svc: &Service, input: Value, trace: bool) -> Result<RunResult, F
     Ok(RunResult {
         output,
         logs: rt.logs,
+        response: crate::httpresp::take(),
         trace: rt.trace,
         trace_truncated: rt.trace_truncated,
     })

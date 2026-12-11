@@ -1,0 +1,51 @@
+[
+  {
+    "name": "reads a two-part message: counts, types, a base64 part is decoded, a part by Content-ID, headers and merge",
+    "input": {
+      "message": "Content-Type: multipart/mixed; boundary=b\r\nSubject: =?UTF-8?Q?caf=C3=A9?=\r\n\r\n--b\r\nContent-Type: text/plain\r\nContent-ID: <one@x>\r\n\r\nHello\r\n--b\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <two@x>\r\nX-Enc: =?UTF-8?Q?caf=C3=A9?=\r\n\r\nSGVsbG8gYjY0\r\n--b--\r\n",
+      "index": "1",
+      "partId": "<one@x>",
+      "subject": "Hi"
+    },
+    "expectedOutput": {
+      "numParts": "2",
+      "contentType": "multipart/mixed",
+      "primaryType": "multipart",
+      "subType": "mixed",
+      "partBody": "Hello b64",
+      "partBodyById": "Hello",
+      "partType": "text/plain",
+      "partEncoded": "base64",
+      "merged": "Subject: Hi\r\n\r\nContent-Type: multipart/mixed; boundary=b\r\nSubject: =?UTF-8?Q?caf=C3=A9?=\r\n\r\n--b\r\nContent-Type: text/plain\r\nContent-ID: <one@x>\r\n\r\nHello\r\n--b\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <two@x>\r\nX-Enc: =?UTF-8?Q?caf=C3=A9?=\r\n\r\nSGVsbG8gYjY0\r\n--b--\r\n"
+    }
+  },
+  {
+    "name": "the other part by index 0 and by Content-ID",
+    "input": {
+      "message": "Content-Type: multipart/mixed; boundary=b\r\nSubject: =?UTF-8?Q?caf=C3=A9?=\r\n\r\n--b\r\nContent-Type: text/plain\r\nContent-ID: <one@x>\r\n\r\nHello\r\n--b\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <two@x>\r\nX-Enc: =?UTF-8?Q?caf=C3=A9?=\r\n\r\nSGVsbG8gYjY0\r\n--b--\r\n",
+      "index": "0",
+      "partId": "<two@x>",
+      "subject": "Hello"
+    },
+    "expectedOutput": {
+      "numParts": "2",
+      "contentType": "multipart/mixed",
+      "primaryType": "multipart",
+      "subType": "mixed",
+      "partBody": "Hello",
+      "partBodyById": "Hello b64",
+      "partType": "text/plain",
+      "merged": "Subject: Hello\r\n\r\nContent-Type: multipart/mixed; boundary=b\r\nSubject: =?UTF-8?Q?caf=C3=A9?=\r\n\r\n--b\r\nContent-Type: text/plain\r\nContent-ID: <one@x>\r\n\r\nHello\r\n--b\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <two@x>\r\nX-Enc: =?UTF-8?Q?caf=C3=A9?=\r\n\r\nSGVsbG8gYjY0\r\n--b--\r\n"
+    }
+  },
+  {
+    "name": "a message that is not multipart is refused, not approximated",
+    "input": {
+      "message": "Subject: x\r\n\r\nhi",
+      "index": "0",
+      "partId": "a",
+      "subject": "s"
+    },
+    "expectedError": "createMimeData from a message that is not multipart with a boundary was not checked on a real Integration Server, so it is not supported"
+  }
+]

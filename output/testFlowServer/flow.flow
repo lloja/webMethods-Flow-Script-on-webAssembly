@@ -1,0 +1,497 @@
+interface Sandbox
+service testFlowServer (
+    input { String case; String num1; String num2; String pnum1; String pnum2; String marker; String a; String b; String c; }
+    output { String RetryCount; String MaxRetryCount; String Caught; String FailureMessage; String FailureName; String AfterTry; String UserId; Object IsAdministrator; Object OpenId; Object OAuth; String NameAfterRestore; String MarkerAfterRestore; String ExtraAfterRestore; String Marker; String Extra; String SecondRestoreError; String UnknownError; String MissingError; String Value; String PipelineValue; String PipelineNum1; String InvokeError; String MissingIfcError; String SvcName; String PkgName; String Done; String a; String b; String c; String[] PreserveLeft; }
+) {
+    BRANCH {
+        switch: "/case"
+        SEQUENCE {
+            label: "1"
+            INVOKE pub.flow:getRetryCount {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        String retryCount;
+                        String maxRetryCount;
+                    }
+                    mapTarget {
+                        String RetryCount;
+                        String MaxRetryCount;
+                    }
+                    copy retryCount -> RetryCount;
+                    copy maxRetryCount -> MaxRetryCount;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "2"
+            TRY {
+                INVOKE pub.flow:throwExceptionForRetry {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String message;
+                        }
+                        set message = "boom";
+                    }
+                }
+            } CATCH {
+                MAP {
+                    mapTarget {
+                        String Caught;
+                    }
+                    set Caught = "yes";
+                }
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                            String failureName;
+                        }
+                        mapTarget {
+                            String FailureMessage;
+                            String FailureName;
+                        }
+                        copy failureMessage -> FailureMessage;
+                        copy failureName -> FailureName;
+                    }
+                }
+            }
+            MAP {
+                mapTarget {
+                    String AfterTry;
+                }
+                set AfterTry = "reached";
+            }
+        }
+        SEQUENCE {
+            label: "3"
+            INVOKE pub.flow:throwExceptionForRetry {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String message;
+                    }
+                    set message = "boom, not caught";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String AfterTry;
+                }
+                set AfterTry = "reached";
+            }
+        }
+        SEQUENCE {
+            label: "4"
+            INVOKE pub.flow:getCallerIdentity {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        String userId;
+                        Object isAdministrator;
+                        Object openId;
+                        Object oAuth;
+                    }
+                    mapTarget {
+                        String UserId;
+                        Object IsAdministrator;
+                        Object OpenId;
+                        Object OAuth;
+                    }
+                    copy userId -> UserId;
+                    copy isAdministrator -> IsAdministrator;
+                    copy openId -> OpenId;
+                    copy oAuth -> OAuth;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "5"
+            INVOKE pub.flow:savePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "s1";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String marker;
+                    String extra;
+                }
+                set marker = "changed";
+                set extra = "late";
+            }
+            INVOKE pub.flow:restorePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "s1";
+                }
+            }
+            MAP {
+                mapSource {
+                    String `$name`;
+                    String marker;
+                    String extra;
+                }
+                mapTarget {
+                    String NameAfterRestore;
+                    String MarkerAfterRestore;
+                    String ExtraAfterRestore;
+                }
+                copy `$name` -> NameAfterRestore;
+                copy marker -> MarkerAfterRestore;
+                copy extra -> ExtraAfterRestore;
+            }
+        }
+        SEQUENCE {
+            label: "6"
+            INVOKE pub.flow:savePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "s2";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String marker;
+                    String extra;
+                }
+                set marker = "now";
+                set extra = "now";
+            }
+            INVOKE pub.flow:restorePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                        String `$merge`;
+                        String `$remove`;
+                    }
+                    set `$name` = "s2";
+                    set `$merge` = "true";
+                    set `$remove` = "true";
+                }
+            }
+            MAP {
+                mapSource {
+                    String marker;
+                    String extra;
+                }
+                mapTarget {
+                    String Marker;
+                    String Extra;
+                }
+                copy marker -> Marker;
+                copy extra -> Extra;
+            }
+            TRY {
+                INVOKE pub.flow:restorePipeline {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String `$name`;
+                        }
+                        set `$name` = "s2";
+                    }
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String SecondRestoreError;
+                        }
+                        copy failureMessage -> SecondRestoreError;
+                    }
+                }
+            }
+        }
+        SEQUENCE {
+            label: "7"
+            TRY {
+                INVOKE pub.flow:restorePipeline {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String `$name`;
+                        }
+                        set `$name` = "nope";
+                    }
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String UnknownError;
+                        }
+                        copy failureMessage -> UnknownError;
+                    }
+                }
+            }
+            MAP {
+                mapSource {
+                    String `$name`;
+                }
+                drop `$name`;
+            }
+            TRY {
+                INVOKE pub.flow:restorePipeline {
+                    validateInput: false
+                    validateOutput: false
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String MissingError;
+                        }
+                        copy failureMessage -> MissingError;
+                    }
+                }
+            }
+        }
+        SEQUENCE {
+            label: "8"
+            INVOKE pub.flow:invokeService {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String ifcname;
+                        String svcname;
+                    }
+                    set ifcname = "pub.math";
+                    set svcname = "addInts";
+                }
+            }
+            MAP {
+                mapSource {
+                    String value;
+                }
+                mapTarget {
+                    String Value;
+                }
+                copy value -> Value;
+            }
+        }
+        SEQUENCE {
+            label: "9"
+            INVOKE pub.flow:invokeService {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String pnum1;
+                        String pnum2;
+                    }
+                    mapTarget {
+                        String ifcname;
+                        String svcname;
+                        record pipeline {
+                            String num1;
+                            String num2;
+                        };
+                    }
+                    set ifcname = "pub.math";
+                    set svcname = "addInts";
+                    copy pnum1 -> pipeline/num1;
+                    copy pnum2 -> pipeline/num2;
+                }
+            }
+            MAP {
+                mapSource {
+                    String value;
+                    record pipeline {
+                        String num1;
+                        String value;
+                    };
+                }
+                mapTarget {
+                    String Value;
+                    String PipelineValue;
+                    String PipelineNum1;
+                }
+                copy value -> Value;
+                copy pipeline/value -> PipelineValue;
+                copy pipeline/num1 -> PipelineNum1;
+            }
+        }
+        SEQUENCE {
+            label: "10"
+            TRY {
+                INVOKE pub.flow:invokeService {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String ifcname;
+                            String svcname;
+                        }
+                        set ifcname = "pub.nonexistent";
+                        set svcname = "nothing";
+                    }
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String InvokeError;
+                        }
+                        copy failureMessage -> InvokeError;
+                    }
+                }
+            }
+            MAP {
+                mapSource {
+                    String ifcname;
+                    String svcname;
+                }
+                drop ifcname;
+                drop svcname;
+            }
+            TRY {
+                INVOKE pub.flow:invokeService {
+                    validateInput: false
+                    validateOutput: false
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String MissingIfcError;
+                        }
+                        copy failureMessage -> MissingIfcError;
+                    }
+                }
+            }
+        }
+        SEQUENCE {
+            label: "11"
+            MAP {
+                mapTarget {
+                    String traceMarker;
+                }
+                set traceMarker = "trace-default";
+            }
+            INVOKE pub.flow:tracePipeline {
+                validateInput: false
+                validateOutput: false
+            }
+            MAP {
+                mapTarget {
+                    String traceMarker;
+                }
+                set traceMarker = "trace-debug";
+            }
+            INVOKE pub.flow:tracePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String level;
+                    }
+                    set level = "Debug";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String Done;
+                }
+                set Done = "yes";
+            }
+        }
+        SEQUENCE {
+            label: "12"
+            INVOKE pub.flow:getCallingService {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        String svcName;
+                        String pkgName;
+                    }
+                    mapTarget {
+                        String SvcName;
+                        String PkgName;
+                    }
+                    copy svcName -> SvcName;
+                    copy pkgName -> PkgName;
+                }
+            }
+            MAP {
+                mapTarget {
+                    String Done;
+                }
+                set Done = "yes";
+            }
+        }
+        SEQUENCE {
+            label: "13"
+            INVOKE pub.flow:clearPipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String[] preserve;
+                    }
+                    set preserve = ["a", "c"];
+                }
+            }
+            MAP {
+                mapSource {
+                    String[] preserve;
+                }
+                mapTarget {
+                    String[] PreserveLeft;
+                }
+                copy preserve -> PreserveLeft;
+            }
+        }
+    }
+}

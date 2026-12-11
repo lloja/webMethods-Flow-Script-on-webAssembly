@@ -18,7 +18,7 @@ function test(name, fn) {
 
 test('lists the supported services', () => {
   const names = supportedServices();
-  assert.equal(names.length, 169);
+  assert.equal(names.length, 212);
   assert.ok(names.includes('pub.math:addInts'));
   assert.ok(names.includes('pub.math:addObjects'));
   assert.ok(names.includes('pub.math:roundNumber'));
@@ -33,6 +33,13 @@ test('lists the supported services', () => {
   assert.ok(names.includes('pub.cache.lock:acquireLock'));
   assert.ok(names.includes('pub.compress:compressData'));
   assert.ok(names.includes('pub.compress:decompressData'));
+  assert.ok(names.includes('pub.flow:getRetryCount'));
+  assert.ok(names.includes('pub.flow:throwExceptionForRetry'));
+  assert.ok(names.includes('pub.flow:getCallerIdentity'));
+  assert.ok(names.includes('pub.flow:getSession'));
+  assert.ok(names.includes('pub.flow:setActivityLog'));
+  assert.ok(names.includes('pub.flow:setHTTPResponse'));
+  assert.ok(names.includes('pub.flow:setResponseHeaders'));
   assert.ok(!names.includes('pub.cache:search'));
 });
 
@@ -240,11 +247,28 @@ test('pub.xml and pub.json convert XML to JSON in WebAssembly', () => {
 test('every playground sample parses and runs', () => {
   const html = fs.readFileSync(path.join(__dirname, '../../playground/index.html'), 'utf8');
   const samples = [...html.matchAll(/<script type="text\/plain" class="sample" data-name="([^"]+)" data-input='([^']+)'>([\s\S]*?)<\/script>/g)];
-  assert.equal(samples.length, 4);
+  assert.equal(samples.length, 8);
+  configureCaches('{"default": ["sessionCache"]}');
   for (const [, name, input, source] of samples) {
     const r = JSON.parse(run(source, JSON.stringify(JSON.parse(input))));
     assert.ok(Object.keys(r.output).length > 0, `${name} produced no output`);
+    for (const [key, value] of Object.entries(r.output)) {
+      assert.ok(value !== '' && value !== null, `${name}: output ${key} is empty`);
+    }
+    if (name.startsWith('MIME')) assert.match(r.output.envelope, /Hello from WebAssembly MIME!/);
   }
+  resetCaches();
+});
+
+test('the pub.flow response services come back as "response" in the run result', () => {
+  const flow = `service s (output { String x; }) {
+    INVOKE pub.flow:setResponseCode { input { mapTarget { String responseCode; } set responseCode = "404"; } }
+    MAP { mapTarget { String x; } set x = "y"; }
+  }`;
+  const r = JSON.parse(run(flow, '{}'));
+  assert.deepEqual(r.response, { statusCode: 404, reasonPhrase: 'Not Found' });
+  assert.equal(r.output.x, 'y');
+  assert.equal(JSON.parse(run('service s () { MAP; }', '{}')).response, undefined);
 });
 
 console.log(`\n${passed} smoke tests passed`);

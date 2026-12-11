@@ -12,7 +12,7 @@
             "Type": "EXCLUSIVE",
             "Holder": "_DataStore_00000000000000000000000000000001:1",
             "LockId": "_DataStore_00000000000000000000000000000001:100000001",
-            "Share": "1"
+            "Share": 1
         }
     },
     {
@@ -28,7 +28,7 @@
             "Type": "EXCLUSIVE",
             "Holder": "_DataStore_00000000000000000000000000000001:1",
             "LockId": "_DataStore_00000000000000000000000000000001:100000001",
-            "Share": "1"
+            "Share": 1
         }
     },
     {
@@ -47,8 +47,8 @@
             "Target2": "locktest_k1",
             "Type2": "EXCLUSIVE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
-            "Share": "1",
-            "Share2": "1"
+            "Share": 1,
+            "Share2": 1
         }
     },
     {
@@ -62,18 +62,13 @@
         }
     },
     {
-        "name": "put on a locked entry (the lock stays here; the server releases it)",
+        "name": "put on a locked entry (put releases the entry locks)",
         "input": {
             "case": "5",
             "name": "Ada"
         },
         "expectedOutput": {
-            "Listed1": "1",
-            "Target": "locktest_k1",
-            "Type": "EXCLUSIVE",
-            "Holder": "_DataStore_00000000000000000000000000000001:1",
-            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
-            "Share": "1"
+            "Listed1": "0"
         }
     },
     {
@@ -93,20 +88,25 @@
             "Type2": "SHARE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
             "Released": 4,
-            "Share": "1",
-            "Share2": "1"
+            "Share": 1,
+            "Share2": 1
         }
     },
     {
-        "name": "get with lockMode (no lock is taken here)",
+        "name": "get with lockMode (get of an existing entry locks it)",
         "input": {
             "case": "7",
             "name": "Ada"
         },
         "expectedOutput": {
-            "Listed1": "0",
+            "Listed1": "1",
             "Listed2": "0",
-            "Value": "Ada"
+            "Target": "locktest_k1",
+            "Type": "SHARE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Value": "Ada",
+            "Share": 1
         }
     },
     {
@@ -125,8 +125,8 @@
             "Target2": "locktest",
             "Type2": "SHARE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
-            "Share": "1",
-            "Share2": "1"
+            "Share": 1,
+            "Share2": 1
         }
     },
     {
@@ -145,8 +145,8 @@
             "Target2": "locktest_k1",
             "Type2": "EXCLUSIVE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
-            "Share": "1",
-            "Share2": "1"
+            "Share": 1,
+            "Share2": 1
         }
     }
 ]

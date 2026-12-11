@@ -1,0 +1,73 @@
+[
+  {
+    "name": "case 1: getRetryCount outside a trigger",
+    "input": { "case": "1", "marker": "orig" },
+    "expectedOutput": { "RetryCount": "0", "MaxRetryCount": "0" }
+  },
+  {
+    "name": "case 2: throwExceptionForRetry caught",
+    "input": { "case": "2" },
+    "expectedOutput": { "Caught": "yes", "FailureMessage": "boom", "FailureName": "ServiceException", "AfterTry": "reached" }
+  },
+  {
+    "name": "case 3: throwExceptionForRetry uncaught",
+    "input": { "case": "3" },
+    "expectedError": "boom, not caught"
+  },
+  {
+    "name": "case 4: getCallerIdentity",
+    "input": { "case": "4" },
+    "expectedOutput": { "UserId": "Administrator", "IsAdministrator": true, "OpenId": {}, "OAuth": {} }
+  },
+  {
+    "name": "case 5: save and restore default merge",
+    "input": { "case": "5", "marker": "orig" },
+    "expectedOutput": { "MarkerAfterRestore": "orig" }
+  },
+  {
+    "name": "case 6: restore with merge and remove",
+    "input": { "case": "6", "marker": "orig" },
+    "expectedOutput": { "Marker": "orig", "Extra": "now", "SecondRestoreError": "[ISS.0086.9025] Saved pipeline s2 does not exist" }
+  },
+  {
+    "name": "case 7: restore error messages",
+    "input": { "case": "7" },
+    "expectedOutput": {
+      "UnknownError": "[ISS.0086.9025] Saved pipeline nope does not exist",
+      "MissingError": "[ISS.0086.9023] Missing required parameter: '$name'"
+    }
+  },
+  {
+    "name": "case 8: invokeService flat pipeline",
+    "input": { "case": "8", "num1": "2", "num2": "3" },
+    "expectedOutput": { "Value": "5" }
+  },
+  {
+    "name": "case 9: invokeService with pipeline document",
+    "input": { "case": "9", "pnum1": "10", "pnum2": "5" },
+    "expectedOutput": { "PipelineValue": "15", "PipelineNum1": "10" }
+  },
+  {
+    "name": "case 10: invokeService error messages",
+    "input": { "case": "10" },
+    "expectedOutput": {
+      "InvokeError": "[ISS.0026.9201] Unknown service: pub.nonexistent:nothing",
+      "MissingIfcError": "[ISS.0086.9331] Service interface name required."
+    }
+  },
+  {
+    "name": "case 11: tracePipeline",
+    "input": { "case": "11" },
+    "expectedOutput": { "Done": "yes" }
+  },
+  {
+    "name": "case 12: getCallingService top level",
+    "input": { "case": "12" },
+    "expectedOutput": { "Done": "yes" }
+  },
+  {
+    "name": "case 13: clearPipeline with preserve",
+    "input": { "case": "13", "a": "A", "b": "B", "c": "C" },
+    "expectedOutput": { "a": "A", "c": "C" }
+  }
+]

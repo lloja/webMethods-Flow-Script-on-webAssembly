@@ -5,37 +5,102 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FSL WebAssembly playground</title>
 <style>
-  :root { color-scheme: light dark; --bd: #8d8d8d66; --err: #da1e28; --ok: #198038; }
+  :root {
+    color-scheme: light dark;
+    --bd: #8d8d8d66;
+    --err: #da1e28;
+    --ok: #198038;
+    --accent: #0f62fe;
+    --bg-alt: #f4f4f4;
+    --text-muted: #6f6f6f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-alt: #262626;
+      --text-muted: #8d8d8d;
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--bd); }
   header h1 { font-size: 1rem; margin: 0 1rem 0 0; }
-  header .info { margin-left: auto; opacity: .75; }
-  button, select { font: inherit; padding: .3rem .8rem; }
+  header .controls { display: flex; gap: .5rem; align-items: center; }
+  header .info { margin-left: auto; opacity: .8; font-size: 13px; }
+  button, select { font: inherit; padding: .3rem .8rem; border-radius: 4px; border: 1px solid var(--bd); background: transparent; color: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .toggle-label { display: flex; align-items: center; gap: .3rem; font-size: 13px; cursor: pointer; user-select: none; }
   main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: .5rem; padding: .5rem; min-height: 0; }
   section { display: flex; flex-direction: column; min-height: 0; }
   section.flow { grid-row: span 2; }
-  label { font-weight: 600; margin-bottom: .25rem; }
-  textarea, pre { flex: 1; margin: 0; padding: .5rem; border: 1px solid var(--bd); border-radius: 4px;
+  section.output-section { position: relative; }
+  .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .25rem; }
+  label { font-weight: 600; }
+  .tabs { display: flex; gap: .25rem; }
+  .tab-btn { font-size: 12px; padding: .15rem .5rem; border: 1px solid var(--bd); border-radius: 3px; background: transparent; cursor: pointer; }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tab-btn .badge { font-size: 10px; margin-left: 3px; opacity: .85; }
+  textarea, pre, .panel-view { flex: 1; margin: 0; padding: .5rem; border: 1px solid var(--bd); border-radius: 4px;
     font: 13px/1.45 ui-monospace, Consolas, monospace; background: transparent; color: inherit; resize: none; overflow: auto; min-height: 0; }
   pre { white-space: pre-wrap; word-break: break-word; }
+  .panel-view { display: none; }
+  .panel-view.active { display: flex; flex-direction: column; }
+  .trace-list { display: flex; flex-direction: column; gap: .35rem; }
+  .trace-item { padding: .4rem .6rem; border: 1px solid var(--bd); border-radius: 4px; background: var(--bg-alt); }
+  .trace-header { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12px; cursor: pointer; }
+  .trace-step { color: var(--accent); word-break: break-all; }
+  .trace-depth { font-size: 11px; color: var(--text-muted); margin-right: .5rem; }
+  .trace-error { color: var(--err); font-size: 12px; margin-top: .2rem; }
+  .trace-body { margin-top: .4rem; padding-top: .4rem; border-top: 1px dashed var(--bd); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .resp-card { padding: .6rem; border: 1px solid var(--bd); border-radius: 4px; background: var(--bg-alt); display: flex; flex-direction: column; gap: .5rem; }
+  .resp-status { font-size: 15px; font-weight: 700; color: var(--ok); }
+  .resp-status.error { color: var(--err); }
+  .resp-headers { font-size: 12px; border-left: 2px solid var(--accent); padding-left: .5rem; }
+  .resp-body { margin-top: .3rem; font-size: 12px; }
   .error { color: var(--err); }
   .ok { color: var(--ok); }
-  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: none; } section.flow { grid-row: auto; } textarea, pre { min-height: 12rem; } }
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; grid-template-rows: none; }
+    section.flow { grid-row: auto; }
+    textarea, pre, .panel-view { min-height: 12rem; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>FSL WebAssembly playground</h1>
-  <select id="sample" aria-label="Sample flow"></select>
-  <button id="run" disabled title="Ctrl+Enter">Run</button>
-  <button id="check" disabled>Check</button>
+  <div class="controls">
+    <select id="sample" aria-label="Sample flow"></select>
+    <button id="run" disabled title="Ctrl+Enter">Run</button>
+    <button id="check" disabled>Check</button>
+    <label class="toggle-label" title="Enable execution step tracing">
+      <input type="checkbox" id="trace-toggle"> Trace
+    </label>
+  </div>
   <span class="info" id="info">Loading WebAssembly...</span>
 </header>
 <main>
-  <section class="flow"><label for="flow">Flow (.flow source)</label><textarea id="flow" spellcheck="false"></textarea></section>
-  <section><label for="input">Input (JSON)</label><textarea id="input" spellcheck="false"></textarea></section>
-  <section><label for="result">Result</label><pre id="result"></pre></section>
+  <section class="flow">
+    <div class="section-header"><label for="flow">Flow (.flow source)</label></div>
+    <textarea id="flow" spellcheck="false"></textarea>
+  </section>
+  <section>
+    <div class="section-header"><label for="input">Input (JSON)</label></div>
+    <textarea id="input" spellcheck="false"></textarea>
+  </section>
+  <section class="output-section">
+    <div class="section-header">
+      <label>Result</label>
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="result-view">Output</button>
+        <button type="button" class="tab-btn" data-tab="trace-view" id="tab-trace">Trace <span class="badge" id="trace-count"></span></button>
+        <button type="button" class="tab-btn" data-tab="response-view" id="tab-response">HTTP Response</button>
+      </div>
+    </div>
+    <pre id="result-view" class="panel-view active"></pre>
+    <div id="trace-view" class="panel-view"><div class="trace-list" id="trace-container"></div></div>
+    <div id="response-view" class="panel-view"><div id="response-container"></div></div>
+  </section>
 </main>
 
 <script type="text/plain" class="sample" data-name="Greeting (concat)" data-input='{"name": "Ada"}'>
@@ -106,6 +171,130 @@ service tryCatchExample (
 }
 </script>
 
+<script type="text/plain" class="sample" data-name="Cache operations (pub.cache)" data-input='{"itemKey": "user:42", "itemValue": "Alice Smith"}'>
+service testCacheOps (
+    input  { String itemKey; String itemValue; }
+    output { String retrieved; String keyExists; }
+) {
+    INVOKE pub.cache:put {
+        input {
+            set cacheManagerName = "default";
+            set cacheName = "sessionCache";
+            copy itemKey -> key;
+            copy itemValue -> value;
+        }
+    }
+    INVOKE pub.cache:containsKey {
+        input {
+            set cacheManagerName = "default";
+            set cacheName = "sessionCache";
+            copy itemKey -> key;
+        }
+        output { copy containsKey -> keyExists; }
+    }
+    INVOKE pub.cache:get {
+        input {
+            set cacheManagerName = "default";
+            set cacheName = "sessionCache";
+            copy itemKey -> key;
+        }
+        output { copy value -> retrieved; }
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="XMLData generation (pub.xmldata)" data-input='{"itemName": "Widget", "itemPrice": "19.99"}'>
+service buildXmlData (
+    input  { String itemName; String itemPrice; }
+    output { String xml; }
+) {
+    MAP {
+        mapTarget { Document doc { } }
+        set doc/name = itemName;
+        set doc/price = itemPrice;
+    }
+    INVOKE pub.xmldata:setAttribute {
+        input {
+            mapTarget { Document xmlDataAttributes { } }
+            copy doc -> xmlDataAttributes;
+            set ncName = "currency";
+            set value = "USD";
+        }
+    }
+    INVOKE pub.xmldata:setInstanceTag {
+        input {
+            copy doc -> xmlDataParent;
+            set ncName = "price";
+            set tagName = "formatted";
+            set tagValue = "true";
+        }
+    }
+    INVOKE pub.xmldata:xmlDataToXMLString {
+        input {
+            copy doc -> xmlDataDocument;
+            set encode = "true";
+        }
+        output { copy xmlString -> xml; }
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="MIME message (pub.mime)" data-input='{"messageText": "Hello from WebAssembly MIME!"}'>
+service createMime (
+    input  { String messageText; }
+    output { String numParts; String envelope; }
+) {
+    INVOKE pub.io:stringToStream {
+        input { copy messageText -> string; }
+        output { copy inputStream -> textStream; }
+    }
+    INVOKE pub.mime:createMimeData {
+        output { copy mimeData -> mimeData; }
+    }
+    INVOKE pub.mime:addBodyPart {
+        input {
+            copy textStream -> content;
+            set contenttype = "text/plain; charset=UTF-8";
+        }
+    }
+    INVOKE pub.mime:getNumParts {
+        output { copy numParts -> numParts; }
+    }
+    INVOKE pub.mime:getEnvelopeStream {
+        output { copy envStream -> envStream; }
+    }
+    INVOKE pub.io:streamToString {
+        input { copy envStream -> inputStream; }
+        output { copy string -> envelope; }
+    }
+}
+</script>
+
+<script type="text/plain" class="sample" data-name="HTTP Response (pub.flow)" data-input='{"name": "Developer"}'>
+service apiHandler (
+    input  { String name; }
+    output { String message; }
+) {
+    INVOKE pub.flow:setResponseCode {
+        input {
+            mapTarget { String responseCode; }
+            set responseCode = "200";
+        }
+    }
+    INVOKE pub.flow:setResponseHeader {
+        input {
+            mapTarget { String headerName; String headerValue; }
+            set headerName = "X-Server";
+            set headerValue = "FlowScript-WASM";
+        }
+    }
+    INVOKE pub.string:concat {
+        input  { set inString1 = "Hello, "; copy name -> inString2; }
+        output { copy value -> message; }
+    }
+}
+</script>
+
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const samples = [...document.querySelectorAll('script.sample')].map((s) => ({
@@ -119,10 +308,26 @@ function loadSample() {
   const s = samples[$('sample').value];
   $('flow').value = s.flow;
   $('input').value = s.input;
-  $('result').textContent = '';
+  switchTab('result-view');
+  showResult('');
+  $('trace-container').innerHTML = '';
+  $('trace-count').textContent = '';
+  $('response-container').innerHTML = '';
 }
 $('sample').addEventListener('change', loadSample);
 loadSample();
+
+function switchTab(viewId) {
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === viewId);
+  });
+  document.querySelectorAll('.panel-view').forEach((view) => {
+    view.classList.toggle('active', view.id === viewId);
+  });
+}
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
 
 // Served by server.cjs at /playground/ the package is at ./pkg/; from a plain static server
 // started in the repository root it is at ../fsl-wasm/pkg/web/.
@@ -137,35 +342,126 @@ async function loadWasm() {
   throw new Error('fsl_wasm.js not found. Run fsl-wasm/build.ps1 and serve this page over HTTP.');
 }
 
-function show(text, cls) {
-  const el = $('result');
-  el.className = cls || '';
+function showResult(text, cls) {
+  const el = $('result-view');
+  el.className = 'panel-view ' + (cls || '');
+  if (document.querySelector('.tab-btn.active').dataset.tab === 'result-view') {
+    el.classList.add('active');
+  }
   el.textContent = text;
 }
 
+function renderTrace(traceEntries, truncated) {
+  const container = $('trace-container');
+  container.innerHTML = '';
+  if (!traceEntries || !traceEntries.length) {
+    $('trace-count').textContent = '';
+    container.innerHTML = '<div style="color:var(--text-muted);padding:.5rem;">No execution trace available. Check the Trace box and run the flow.</div>';
+    return;
+  }
+  $('trace-count').textContent = `(${traceEntries.length}${truncated ? '+' : ''})`;
+  traceEntries.forEach((entry, idx) => {
+    const item = document.createElement('div');
+    item.className = 'trace-item';
+    const header = document.createElement('div');
+    header.className = 'trace-header';
+    header.innerHTML = `<span><span class="trace-depth">#${idx + 1} (d:${entry.depth})</span> <span class="trace-step">${escapeHtml(entry.step)}</span></span><span>${entry.label ? '[' + escapeHtml(entry.label) + ']' : ''}</span>`;
+
+    const body = document.createElement('div');
+    body.className = 'trace-body';
+    body.style.display = 'none';
+    body.textContent = 'Pipeline snapshot:\n' + JSON.stringify(entry.pipeline, null, 2);
+
+    header.addEventListener('click', () => {
+      body.style.display = body.style.display === 'none' ? 'block' : 'none';
+    });
+
+    item.appendChild(header);
+    if (entry.error) {
+      const errEl = document.createElement('div');
+      errEl.className = 'trace-error';
+      errEl.textContent = 'Error: ' + entry.error;
+      item.appendChild(errEl);
+    }
+    item.appendChild(body);
+    container.appendChild(item);
+  });
+}
+
+function renderResponse(response) {
+  const container = $('response-container');
+  container.innerHTML = '';
+  if (!response) {
+    container.innerHTML = '<div style="color:var(--text-muted);padding:.5rem;">No HTTP response headers/status were set by the flow.</div>';
+    return;
+  }
+  const isErr = response.statusCode >= 400;
+  let headersHtml = '';
+  if (response.headers && Object.keys(response.headers).length) {
+    headersHtml = `<div class="resp-headers"><strong>Headers:</strong><br>${Object.entries(response.headers).map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`).join('<br>')}</div>`;
+  }
+  let bodyHtml = '';
+  if (response.body) {
+    let decoded = '';
+    try { decoded = atob(response.body); } catch (_) { decoded = response.body; }
+    bodyHtml = `<div class="resp-body"><strong>Body:</strong><pre style="margin-top:.25rem;max-height:10rem;">${escapeHtml(decoded)}</pre></div>`;
+  }
+  container.innerHTML = `
+    <div class="resp-card">
+      <div class="resp-status ${isErr ? 'error' : ''}">Status: ${response.statusCode} ${response.reasonPhrase || ''}</div>
+      ${response.contentType ? `<div><strong>Content-Type:</strong> ${escapeHtml(response.contentType)}</div>` : ''}
+      ${headersHtml}
+      ${bodyHtml}
+    </div>
+  `;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
+}
+
 try {
-  const { run, check, supportedServices, hasRegex } = await loadWasm();
+  const { run, check, supportedServices, hasRegex, configureCaches } = await loadWasm();
+  try { configureCaches('{"default": ["sessionCache"]}'); } catch (_) {}
+
   $('info').textContent = `${supportedServices().length} services, regex ${hasRegex() ? 'on' : 'off'}`;
 
   const runFlow = () => {
     let input;
     try { input = JSON.parse($('input').value || '{}'); }
-    catch (e) { return show(`Input is not valid JSON: ${e.message}`, 'error'); }
+    catch (e) { return showResult(`Input is not valid JSON: ${e.message}`, 'error'); }
+    const withTrace = $('trace-toggle').checked;
     const t0 = performance.now();
     try {
-      const r = JSON.parse(run($('flow').value, JSON.stringify(input)));
+      const options = withTrace ? '{"trace": true}' : undefined;
+      const r = JSON.parse(run($('flow').value, JSON.stringify(input), options));
       const ms = (performance.now() - t0).toFixed(1);
-      const logs = r.logs.length ? `\n\nLogs:\n${r.logs.map((l) => '  ' + l).join('\n')}` : '';
-      show(`Output (${ms} ms):\n${JSON.stringify(r.output, null, 2)}${logs}`);
-    } catch (e) { show(e.message, 'error'); }
+      const logs = r.logs && r.logs.length ? `\n\nLogs:\n${r.logs.map((l) => '  ' + l).join('\n')}` : '';
+      showResult(`Output (${ms} ms):\n${JSON.stringify(r.output, null, 2)}${logs}`);
+      renderTrace(r.trace, r.traceTruncated);
+      renderResponse(r.response);
+      if (withTrace && r.trace) {
+        // keep view or let user view trace
+      }
+    } catch (e) {
+      showResult(e.message, 'error');
+      renderTrace(null);
+      renderResponse(null);
+    }
   };
+
   const checkFlow = () => {
     try {
       const r = JSON.parse(check($('flow').value));
       const inputs = r.inputs && r.inputs.length ? r.inputs.join(', ') : '(none declared)';
       const outputs = r.outputs && r.outputs.length ? r.outputs.join(', ') : '(none declared)';
-      show(`Parsed OK.\nService: ${r.name}\nInputs:  ${inputs}\nOutputs: ${outputs}`, 'ok');
-    } catch (e) { show(e.message, 'error'); }
+      showResult(`Parsed OK.\nService: ${r.name}\nInputs:  ${inputs}\nOutputs: ${outputs}`, 'ok');
+      renderTrace(null);
+      renderResponse(null);
+      switchTab('result-view');
+    } catch (e) {
+      showResult(e.message, 'error');
+    }
   };
 
   $('run').addEventListener('click', runFlow);
@@ -174,7 +470,7 @@ try {
   $('run').disabled = $('check').disabled = false;
 } catch (e) {
   $('info').textContent = '';
-  show(e.message, 'error');
+  showResult(e.message, 'error');
 }
 </script>
 </body>

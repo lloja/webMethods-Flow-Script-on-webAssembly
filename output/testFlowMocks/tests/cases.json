@@ -1,0 +1,27 @@
+[
+    {
+        "name": "getTransportInfo returns an HTTP transport",
+        "input": { "case": "1" },
+        "expectedOutput": { "protocol": "http", "subprotocol": "HTTP" }
+    },
+    {
+        "name": "getSession runs and returns nothing in the declared output",
+        "input": { "case": "2" },
+        "expectedOutput": { "done": "yes" }
+    },
+    {
+        "name": "setActivityLog logs the entry",
+        "input": { "case": "3", "entryType": "MESSAGE" },
+        "expectedOutput": { "done": "yes" }
+    },
+    {
+        "name": "setActivityLog without entryType fails",
+        "input": { "case": "3" },
+        "expectedError": "[ISS.0086.9609] No value was supplied for the required parameter entryType"
+    },
+    {
+        "name": "setCustomContextID and setCustomTransactionId leave the pipeline alone",
+        "input": { "case": "4", "id": "c1", "e2emTransactionId": "t1" },
+        "expectedOutput": { "id": "c1", "e2emTransactionId": "t1", "done": "yes" }
+    }
+]

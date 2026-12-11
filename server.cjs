@@ -38,6 +38,23 @@ function parseBody(req) {
   });
 }
 
+// Sends the result of a run as JSON. When a flow called the pub.flow response services
+// (setHTTPResponse, setResponse, setResponseCode, setResponseHeader ...), the run result holds
+// "response": status code, reason phrase, header fields, content type and, if the flow set a
+// body, the body (base64). That body replaces the JSON result, as on Integration Server.
+function sendRunResult(res, result) {
+  const response = result.response;
+  delete result.response;
+  const status = (response && response.statusCode) || 200;
+  const reason = response && typeof response.reasonPhrase === 'string' ? [response.reasonPhrase] : [];
+  const hasBody = response && response.body !== undefined;
+  const headers = { ...((response && response.headers) || {}) };
+  headers['Content-Type'] = (response && response.contentType)
+    || (hasBody ? 'application/json; charset=UTF-8' : 'application/json');
+  res.writeHead(status, ...reason, headers);
+  res.end(hasBody ? Buffer.from(response.body, 'base64') : JSON.stringify(result, null, 2));
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
@@ -286,8 +303,7 @@ const server = http.createServer(async (req, res) => {
       }
       syncCacheConfig();
       const wasmResult = JSON.parse(run(payload.flow, JSON.stringify(payload.input || {})));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(wasmResult, null, 2));
+      sendRunResult(res, wasmResult);
       return;
     }
 
@@ -330,9 +346,7 @@ const server = http.createServer(async (req, res) => {
       // Execute in WebAssembly
       syncCacheConfig();
       const wasmResponse = JSON.parse(run(flowSource, JSON.stringify(inputData)));
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(wasmResponse, null, 2));
+      sendRunResult(res, wasmResponse);
       return;
     }
 

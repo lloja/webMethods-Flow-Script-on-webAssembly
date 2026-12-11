@@ -186,6 +186,20 @@ pub fn take_rest(v: Option<&Value>) -> Result<Option<Vec<u8>>, FlowError> {
     })
 }
 
+/// The id of the stream in `v`; `None` when `v` is not a stream.
+pub fn stream_id(v: Option<&Value>) -> Option<u64> {
+    handle(v, STREAM_TYPE)
+}
+
+/// Every byte of the stream in `v`, whatever its position, without moving the position;
+/// `None` when `v` is not a stream.
+pub fn all_bytes(v: Option<&Value>) -> Result<Option<Vec<u8>>, FlowError> {
+    let Some(id) = handle(v, STREAM_TYPE) else {
+        return Ok(None);
+    };
+    with_stream(id, |s| Ok(Some(s.bytes.clone())))
+}
+
 /// The rest of the stream in input `name`. It is an error when the input is missing or is not
 /// a stream.
 pub fn required_rest(p: &Value, name: &str) -> Result<Vec<u8>, FlowError> {

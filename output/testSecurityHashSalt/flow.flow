@@ -1,0 +1,108 @@
+interface Common
+
+service testSecurityHashSalt (
+    input {
+        String text;
+        String algorithm;
+        String salt;
+    }
+    output {
+        String hashPlain;
+        String hashSalted;
+        String status;
+        String saltBase64;
+    }
+) {
+    INVOKE pub.security:generateHashValue {
+        input {
+            mapSource {
+                String text;
+                String algorithm;
+            }
+            mapTarget {
+                String inputString;
+                String hashAlgorithm;
+            }
+            copy text -> inputString;
+            copy algorithm -> hashAlgorithm;
+        }
+        output {
+            mapSource {
+                String hashedValue;
+            }
+            mapTarget {
+                String hashPlain;
+            }
+            copy hashedValue -> hashPlain;
+        }
+    }
+    INVOKE pub.string:stringToBytes {
+        input {
+            mapSource {
+                String salt;
+            }
+            mapTarget {
+                String string;
+            }
+            copy salt -> string;
+        }
+        output {
+            mapSource {
+                Object bytes;
+            }
+            mapTarget {
+                Object saltBytes;
+            }
+            copy bytes -> saltBytes;
+        }
+    }
+    INVOKE pub.string:base64Encode {
+        input {
+            mapSource {
+                Object saltBytes;
+            }
+            mapTarget {
+                Object bytes;
+            }
+            copy saltBytes -> bytes;
+        }
+        output {
+            mapSource {
+                String value;
+            }
+            mapTarget {
+                String saltBase64;
+            }
+            copy value -> saltBase64;
+        }
+    }
+    INVOKE pub.security:generateHashValue {
+        input {
+            mapSource {
+                String text;
+                String algorithm;
+                Object saltBytes;
+            }
+            mapTarget {
+                String inputString;
+                String hashAlgorithm;
+                Object saltValue;
+            }
+            copy text -> inputString;
+            copy algorithm -> hashAlgorithm;
+            copy saltBytes -> saltValue;
+        }
+        output {
+            mapSource {
+                String hashedValue;
+                String status;
+            }
+            mapTarget {
+                String hashSalted;
+                String status;
+            }
+            copy hashedValue -> hashSalted;
+            copy status -> status;
+        }
+    }
+}

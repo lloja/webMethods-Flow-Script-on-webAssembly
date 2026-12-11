@@ -5,7 +5,7 @@ Server.
 
 `fsl-wasm` is an interpreter for a subset of FSL, written in Rust and compiled to WebAssembly. It
 reads `.flow` source text at run time and executes it against a JSON pipeline, so one `.wasm` file
-(about 960 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
+(about 1,100 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
 publishes flows as REST endpoints, and a browser playground.
 
 > **Status.** This is an independent project and an interpreter, not a webMethods product. Behaviour
@@ -35,7 +35,7 @@ publishes flows as REST endpoints, and a browser playground.
 | Area | Coverage |
 |---|---|
 | Steps | `MAP`, `MAPFOREACH`, `INVOKE`, `TRANSFORM`, `SEQUENCE`, `BRANCH`, `IF` / `ELSEIF` / `ELSE`, `SWITCH` / `CASE`, `LOOP`, `REPEAT`, `WHILE`, `DO` / `UNTIL`, `TRY` / `CATCH` / `FINALLY`, `EXIT`, `BREAK`, `CONTINUE` |
-| Services | 169 `pub.*` services: `pub.compress` (2), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (3), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25) |
+| Services | 212 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25) |
 | Not supported | Adapters, HTTP, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
 | Optional | Regular expressions for `useRegex` (`./build.ps1 -Regex`; larger module) |
 
@@ -82,6 +82,17 @@ const result = JSON.parse(run(flow, JSON.stringify({ name: 'Ada' })));
 copy of the pipeline. `check(source)` parses a flow and returns its name and outputs without running
 it.
 
+Run flows directly from the command line with `cli.cjs`:
+
+```powershell
+node cli.cjs run output/priceOrder/flow.flow input.json --trace          # input from a JSON file
+node cli.cjs run output/priceOrder/flow.flow '{"prices":["10","20"],"taxRate":"0.21"}'   # inline JSON (see note)
+node cli.cjs check output/priceOrder/flow.flow
+node cli.cjs services
+```
+
+In Windows PowerShell 5.1 the double quotes inside a single-quoted argument are lost on the way to `node`; escape them ('{\"a\":\"b\"}') or use a JSON file. PowerShell 7 and other shells pass the text as written.
+
 Start the server and the playground from the repository root:
 
 ```powershell
@@ -99,7 +110,7 @@ node server.cjs        # PORT env variable, default 3000
 | `GET /health` | Status and list of endpoints |
 
 A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the built `pkg/`; run
-`./build.ps1` first.
+`./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
 
 ## Repository layout
 
@@ -108,7 +119,8 @@ A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the b
 | [`fsl-wasm/`](fsl-wasm/) | The Rust crate: lexer, parser, interpreter, the `pub.*` services, build script, tests. See [`fsl-wasm/README.md`](fsl-wasm/README.md) for the API and internals |
 | [`fsl-wasm/docs/supported-subset.md`](fsl-wasm/docs/supported-subset.md) | Supported steps and services, semantics and assumptions, size limits |
 | [`output/`](output/) | Example flows, each in `<ServiceName>/flow.flow` with test cases in `tests/cases.json` |
-| [`playground/`](playground/) | The browser page |
+| [`playground/`](playground/) | The browser page with interactive flow editor and step tracer |
+| [`cli.cjs`](cli.cjs) | Standalone command-line flow runner and checker |
 | [`server.cjs`](server.cjs) | HTTP wrapper around the WebAssembly module |
 | [`tests/`](tests/) | Node test scripts for the HTTP server and for the flows in `output/` |
 
@@ -121,15 +133,69 @@ cargo test --lib             # unit tests
 node tests/smoke.cjs         # checks against the compiled .wasm (from fsl-wasm/)
 
 cd ..
+node tests/cli-test.cjs      # tests the standalone CLI runner
 node tests/http-test.cjs     # checks against server.cjs (port 3333)
 node tests/flows.cjs         # cases of output/<ServiceName>/tests/cases.json
 ```
 
-Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`.
+Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`. A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the formatter, clippy and the tests above that do not need the code-generation skill.
 
 `cargo test --test examples`, `cargo test --test fuzz` and the playground samples in
 `tests/smoke.cjs` read example flows and the service catalog from a code-generation skill that
 lives outside this repository. Without it they cannot find their input files.
+
+## Portability: how far does a flow service travel?
+
+webMethods flow services are often called easy to build and hard to move. FSL on its own does not
+settle that, but this project gives some numbers and a way to ask the question.
+
+**The catalog.** The service catalog bundled with the code generator lists 735 built-in services in
+96 packages. This runtime implements 212 of them (29%). Those 212 are the ones that work on data
+inside one process: strings, maths, dates, lists, documents, JSON, XML, MIME, flow control, hashing,
+and in-memory storage and caches. The other 523 depend on the server: events (44), SOAP handlers and utilities
+(65), triggers, the scheduler, JMS, FTP, SFTP, LDAP, packages, the vault, and so on. Rounded, about
+three quarters of the catalog is server-bound and one quarter is portable, so "80/20" is a fair
+first description of the catalog by count. A few of the remaining services, such as the rest of
+`pub.security` (encryption, signing), could be ported with host libraries. Here they are left out to
+keep the module small. Of `pub.security`, only `generateHashValue` and `generateSalt` are implemented (MD2, MD5, SHA-1, SHA-2
+family, SHA-3, with salt).
+
+**The services people write.** This part is a hypothesis, not a measurement. Most calls in a typical
+service are the portable kind: string handling, branching, loops, list and document work, and `MAP`
+steps, which are not services at all. If so, about 80% of user services would need little beyond
+that portable quarter, and the platform-bound calls would be concentrated in the other 20%: adapters,
+HTTP and JDBC connections, publishing, triggers. That is a Pareto pattern, which is a rule of thumb
+and not a law, and nobody has counted it here.
+
+**Where the reading stops being fair.** Counting calls is not the same as counting effort.
+
+- *The 20% carries the value.* An integration service exists to talk to other systems. The portable
+  calls around it are cheap to move; the adapter call is the reason the service exists and the part
+  that has to be rebuilt.
+- *The catalog is not the whole platform.* Adapters, document types, packages, access control,
+  transactions, retries, clustering and the way services are published sit outside the 735 services
+  and outside this runtime.
+- *Portable by name is not portable by behaviour.* Services read and write one shared pipeline, and
+  fields leak from one step to the next on purpose. Numbers travel as Strings, and on a real server
+  `>` and `<` on those Strings compare as text (see [Limits to know about](#limits-to-know-about)).
+  Each such rule is a migration bug waiting to happen unless someone writes it down.
+
+So "migrates easily" is true for the data-handling core of a service and false for the integration
+edge, and the edge is usually the larger share of the work.
+
+**What Flow Script changes.** A flow service used to be an editor artefact. As FSL it is plain text:
+diffable, reviewable, and readable by an AI that has the syntax facts and the service catalog. That
+is a real gain for portability, and also for generation, because a model can now see how services
+are built for Integration Server instead of guessing. It also gives an executable specification. A
+flow whose calls all fall in the supported list runs elsewhere unchanged. Any other flow stops with
+`service ... is not supported by the WASM runtime`, and that message names the exact platform
+dependency. Migration then becomes a bounded task: run the flow, read the list of unsupported
+services, and replace each one with something the new host provides.
+
+This does not make migration easy. It makes the hard part visible, countable and smaller than the
+whole. The next step that would turn the hypothesis above into a number is to scan real flows,
+compare each `INVOKE` with the supported list, and count how many flows run as they are, how many
+need only a few replacements, and how many are bound to the platform.
 
 ## Limits to know about
 
@@ -149,4 +215,5 @@ lives outside this repository. Without it they cannot find their input files.
 - [`fsl-wasm/README.md`](fsl-wasm/README.md): API, build options, trace mode, server routes, layout of the crate.
 - [`fsl-wasm/docs/supported-subset.md`](fsl-wasm/docs/supported-subset.md): the supported subset, its sources and assumptions.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
+- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 212 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.

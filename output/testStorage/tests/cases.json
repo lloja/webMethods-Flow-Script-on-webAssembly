@@ -1,13 +1,12 @@
 [
     {
-        "name":  "put, add, get, keys, remove, closeStore and deleteStore",
+        "name":  "put, add, get, keys, remove, closeStore (no effect) and deleteStore",
         "input":  {
                       "name":  "Ada"
                   },
         "expectedOutput":  {
                                "addNew":  "true",
                                "addExisting":  "false",
-                               "addExistingError":  "Key \u0027a\u0027 already exists in store \u0027orders\u0027",
                                "fetchedName":  "Ada",
                                "allKeys":  [
                                                "a",
@@ -17,7 +16,7 @@
                                "removedAgain":  "false",
                                "afterRemove":  "1",
                                "deletedCount":  "1",
-                               "closedError":  "Store \u0027orders\u0027 is closed"
+                               "afterClose":  "Ada"
                            }
     },
     {
@@ -28,7 +27,6 @@
         "expectedOutput":  {
                                "addNew":  "true",
                                "addExisting":  "false",
-                               "addExistingError":  "Key \u0027a\u0027 already exists in store \u0027orders\u0027",
                                "fetchedName":  "Grace",
                                "allKeys":  [
                                                "a",
@@ -38,7 +36,7 @@
                                "removedAgain":  "false",
                                "afterRemove":  "1",
                                "deletedCount":  "1",
-                               "closedError":  "Store \u0027orders\u0027 is closed"
+                               "afterClose":  "Grace"
                            }
     }
 ]

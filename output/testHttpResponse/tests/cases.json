@@ -1,0 +1,17 @@
+[
+    {
+        "name": "setResponseCode and setResponseHeader leave the JSON result alone",
+        "input": { "case": "1" },
+        "expectedOutput": { "done": "json" }
+    },
+    {
+        "name": "setHTTPResponse with a body",
+        "input": { "case": "2" },
+        "expectedOutput": {}
+    },
+    {
+        "name": "setHTTPResponse refuses a custom code without a reason phrase",
+        "input": { "case": "3" },
+        "expectedError": "[ISS.0086.9614] A custom response code is specified without a reason phrase."
+    }
+]

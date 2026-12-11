@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::decimal::{Dec, Mode};
 use crate::error::FlowError;
 use crate::value::{java_double_string, parse_num, to_text};
-use crate::{collections, datetime, host, iostreams, pipeline, textutil, xml};
+use crate::{collections, datetime, hash, host, iostreams, pipeline, textutil, xml};
 
 pub const SUPPORTED: &[&str] = &[
     "pub.string:concat",
@@ -91,6 +91,27 @@ pub const SUPPORTED: &[&str] = &[
     "pub.flow:getLastError",
     "pub.flow:getLastFailureCaught",
     "pub.flow:debugLog",
+    "pub.flow:clearPipeline",
+    "pub.flow:savePipeline",
+    "pub.flow:restorePipeline",
+    "pub.flow:tracePipeline",
+    "pub.flow:getCallingService",
+    "pub.flow:invokeService",
+    "pub.flow:getRetryCount",
+    "pub.flow:throwExceptionForRetry",
+    "pub.flow:getCallerIdentity",
+    "pub.flow:getSession",
+    "pub.flow:getTransportInfo",
+    "pub.flow:setActivityLog",
+    "pub.flow:setCustomContextID",
+    "pub.flow:setCustomTransactionId",
+    "pub.flow:setCustomTransactionIds",
+    "pub.flow:setHTTPResponse",
+    "pub.flow:setResponse",
+    "pub.flow:setResponse2",
+    "pub.flow:setResponseCode",
+    "pub.flow:setResponseHeader",
+    "pub.flow:setResponseHeaders",
     "pub.json:documentToJSONString",
     "pub.json:jsonStringToDocument",
     "pub.json:documentToJSON",
@@ -106,6 +127,26 @@ pub const SUPPORTED: &[&str] = &[
     "pub.xml:documentToXMLString",
     "pub.xml:freeXMLNode",
     "pub.xml:getXMLNodeType",
+    "pub.xmldata:getAttributes",
+    "pub.xmldata:setAttribute",
+    "pub.xmldata:getInstanceTag",
+    "pub.xmldata:setInstanceTag",
+    "pub.xmldata:setNamespaceTag",
+    "pub.xmldata:getNamespaceTags",
+    "pub.xmldata:xmlDataToXMLString",
+    "pub.mime:createMimeData",
+    "pub.mime:addMimeHeader",
+    "pub.mime:addBodyPart",
+    "pub.mime:getMimeHeader",
+    "pub.mime:getNumParts",
+    "pub.mime:getContentType",
+    "pub.mime:getPrimaryContentType",
+    "pub.mime:getSubContentType",
+    "pub.mime:getBodyPartContent",
+    "pub.mime:getBodyPartHeader",
+    "pub.mime:getEnvelopeStream",
+    "pub.mime:mergeHeaderAndBody",
+    "pub.mime:releaseBodyPartReferenceInTSpace",
     "pub.date:getCurrentDate",
     "pub.date:getCurrentDateString",
     "pub.date:formatDate",
@@ -178,6 +219,8 @@ pub const SUPPORTED: &[&str] = &[
     "pub.cache.lock:releaseLock",
     "pub.compress:compressData",
     "pub.compress:decompressData",
+    "pub.security:generateHashValue",
+    "pub.security:generateSalt",
 ];
 
 pub(crate) type Res = Result<(), FlowError>;
@@ -1036,12 +1079,60 @@ fn dispatch(
             Ok(())
         }
 
+        // ----- pub.security ------------------------------------------------------------------
+        // Checked on Integration Server 11.1 (2026-12-11): UTF-8 input, lower-case hex output,
+        // default SHA-256 (also for an empty name), a blank `inputString` is an error and an
+        // unknown name gives `status` "failure" with no `hashedValue`. A `saltValue` (byte[]) is
+        // put in front of the UTF-8 bytes of `inputString`; an empty one changes nothing.
+        "pub.security:generateHashValue" => {
+            let input = opt(p, "inputString").unwrap_or_default();
+            if input.trim().is_empty() {
+                return Err(FlowError::service(
+                    "[ISS.0086.9717] The inputString parameter is empty.",
+                ));
+            }
+            let mut data = match p.get("saltValue") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(v @ Value::Array(_)) => textutil::value_to_bytes(v)?,
+                Some(_) => {
+                    return Err(FlowError::service(
+                        "[ISS.0086.9730] The saltValue must be of type byte[].",
+                    ))
+                }
+            };
+            check_generated_size(data.len().saturating_add(input.len()))?;
+            data.extend_from_slice(input.as_bytes());
+            let name = opt(p, "hashAlgorithm")
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "SHA-256".to_string());
+            match hash::lookup(&name) {
+                hash::Lookup::Known(algorithm) => {
+                    let hex = hash::hex_digest(algorithm, &data);
+                    out(p, "hashedValue", hex)?;
+                    out(p, "status", "success".to_string())
+                }
+                hash::Lookup::Unknown => out(p, "status", "failure".to_string()),
+            }
+        }
+        // 16 random bytes (the server returned 24 base64 characters twice in a row).
+        "pub.security:generateSalt" => {
+            set(
+                p,
+                "saltValue",
+                textutil::bytes_to_value(&host::random_bytes(16)),
+            )?;
+            out(p, "status", "success".to_string())
+        }
+
         // ----- pub.date, pub.hashtable, pub.document, pub.storage: own modules -------------
         n if n.starts_with("pub.date:") => datetime::call(n, p),
         n if n.starts_with("pub.hashtable:") || n.starts_with("pub.document:") => {
             collections::call(n, p)
         }
+        n if n.starts_with("pub.flow:") => crate::flowsvc::call(n, p, last_error, logs),
         n if n.starts_with("pub.storage:") => crate::storage::call(n, p),
+        n if n.starts_with("pub.xmldata:") => crate::xmldata::call(n, p),
+        n if n.starts_with("pub.mime:") => crate::mime::call(n, p),
         n if n.starts_with("pub.cache") => crate::cache::call(n, p),
         n if n.starts_with("pub.compress:") => crate::compress::call(n, p),
 
@@ -1067,7 +1158,7 @@ pub(crate) fn s(p: &Value, name: &str) -> String {
     p.get(name).map(to_text).unwrap_or_default()
 }
 
-fn flag(p: &Value, name: &str) -> bool {
+pub(crate) fn flag(p: &Value, name: &str) -> bool {
     s(p, name).trim().eq_ignore_ascii_case("true")
 }
 
@@ -1195,7 +1286,7 @@ const MAX_GENERATED_TEXT: usize = 10_000_000;
 /// Most bytes `pub.io:createByteArray` creates.
 const MAX_BYTE_ARRAY: usize = 1_000_000;
 
-fn check_generated_size(size: usize) -> Res {
+pub(crate) fn check_generated_size(size: usize) -> Res {
     if size > MAX_GENERATED_TEXT {
         return Err(FlowError::service(format!(
             "the result would be {size} characters, more than the limit of {MAX_GENERATED_TEXT}"
@@ -2275,5 +2366,47 @@ mod tests {
         let r = run("pub.utils:deepClone", json!({"originalObject": doc})).unwrap();
         assert_eq!(r["clonedObject"], r["originalObject"]);
         assert!(run("pub.utils:deepClone", json!({})).is_err());
+    }
+
+    // Values from Integration Server 11.1 (flow Sandbox/testSecurityHashSalt, 2026-12-11): the salt
+    // goes in front of the UTF-8 bytes of the input.
+    #[test]
+    fn hash_with_salt_puts_the_salt_first() {
+        let hash = |algorithm: &str, salt: Value| {
+            let r = run(
+                "pub.security:generateHashValue",
+                json!({"inputString": "abc", "hashAlgorithm": algorithm, "saltValue": salt}),
+            )
+            .unwrap();
+            r["hashedValue"].as_str().unwrap().to_string()
+        };
+        let salt1 = json!([115, 97, 108, 116, 49]);
+        assert_eq!(
+            hash("SHA-256", salt1.clone()),
+            "afeec3156451702de843cc95ee83e4ac70fb88d60a97a7ca674c2c0804cab4f2"
+        );
+        assert_eq!(hash("MD5", salt1), "df22f36d20f94016be24ae2e3dba463a");
+        assert_eq!(
+            hash("SHA-1", json!([115])),
+            "681107964958a4fbe339d91956569ed7da1ecd1b"
+        );
+        // An empty salt is no salt.
+        assert_eq!(
+            hash("SHA-256", json!([])),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let err = run(
+            "pub.security:generateHashValue",
+            json!({"inputString": "abc", "saltValue": "AQID"}),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9730]"));
+    }
+
+    #[test]
+    fn generate_salt_gives_16_bytes_and_status() {
+        let r = run("pub.security:generateSalt", json!({})).unwrap();
+        assert_eq!(r["saltValue"].as_array().unwrap().len(), 16);
+        assert_eq!(r["status"], "success");
     }
 }

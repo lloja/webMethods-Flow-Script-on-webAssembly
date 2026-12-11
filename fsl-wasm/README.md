@@ -27,7 +27,7 @@ rustup target add wasm32-unknown-unknown
 ./build.ps1
 ```
 
-`build.ps1` produces two packages from one `.wasm` build (about 960 KB each; `./build.ps1 -Regex`
+`build.ps1` produces two packages from one `.wasm` build (about 1,100 KB each; `./build.ps1 -Regex`
 adds the regex engine for `useRegex` and makes the module larger):
 
 | Folder | Format | Use |
@@ -58,14 +58,21 @@ const result = JSON.parse(run(flow, JSON.stringify({ name: 'Ada' })));
 
 | Function | Returns | Throws |
 |---|---|---|
-| `run(source, inputJson, optionsJson?)` | JSON string `{ "output": {...}, "logs": [...] }`, plus `"trace"` when asked (see below) | `Error` with text `Name: message`, such as `ServiceException: / by zero` or `ParseError: ... (line 3, column 5)` |
+| `run(source, inputJson, optionsJson?)` | JSON string `{ "output": {...}, "logs": [...] }`, plus `"response"` when a flow called the `pub.flow` response services (see below) and `"trace"` when asked | `Error` with text `Name: message`, such as `ServiceException: / by zero` or `ParseError: ... (line 3, column 5)` |
 | `check(source)` | JSON string `{ "name": "...", "outputs": [...] }` | `ParseError` |
-| `supportedServices()` | array of service names (169) | never |
+| `supportedServices()` | array of service names (212) | never |
 | `hasRegex()` | `true` when built with `-Regex`, so `useRegex` works | never |
 
 `output` holds only the fields declared in the service's `output { }` signature. If the flow
 declares none, it holds the whole pipeline. `logs` holds the messages written by
-`pub.flow:debugLog`.
+`pub.flow:debugLog` and `pub.flow:tracePipeline`.
+
+**HTTP response.** When a flow calls `pub.flow:setHTTPResponse`, `setResponse`, `setResponse2`,
+`setResponseCode`, `setResponseHeader` or `setResponseHeaders`, the result also holds
+`"response"`: `{ "statusCode", "reasonPhrase", "headers": {name: value}, "contentType", "body" }`
+(`body` is base64; a key is present only when it was set). The runtime has no connection, so the
+host sends it: `server.cjs` uses it for the status line, the header fields and, when a body was
+set, as the reply instead of the JSON result.
 
 **Trace.** `run(flow, input, '{"trace": true}')` also returns `"trace"`: one entry per executed step,
 `{ "step": "INVOKE pub.math:addInts", "depth": 1, "pipeline": {...} }`, where `pipeline` is a copy of the
@@ -81,11 +88,12 @@ for `RunResult::trace`.
 ## Test
 
 ```powershell
-cargo test --lib        # 140 unit tests
+cargo test --lib        # 205 unit tests
 cargo test --test examples  # 53 integration tests
 ./build.ps1             # then:
-node tests/smoke.cjs    # 19 checks against the compiled .wasm (run from fsl-wasm/)
-node tests/http-test.cjs  # 7 checks against server.cjs (run from the repo root)
+node tests/smoke.cjs    # 20 checks against the compiled .wasm (run from fsl-wasm/)
+node tests/cli-test.cjs   # tests cli.cjs (run from the repo root)
+node tests/http-test.cjs  # 8 checks against server.cjs (run from the repo root)
 node tests/flows.cjs      # cases of output/<ServiceName>/tests/cases.json (run from the repo root)
 ```
 
@@ -102,13 +110,16 @@ input that caused it. For example: `$env:FSL_FUZZ_ITERS=10; $env:FSL_FUZZ_SEED=4
 Stack overflows and allocation failures abort the test process instead of failing a test; run
 with `-- --nocapture` and read the last `fuzzing` or `case` line to find the culprit.
 
-## Playground
+## Playground and CLI
 
 `node server.cjs` (from the repo root, after `./build.ps1`) serves a browser page at
-`http://localhost:3000/playground/`. It loads `pkg/web`, has four sample flows, a flow editor,
-an input box, and `Run` (Ctrl+Enter) and `Check` buttons. Only the page and the two web-package
-files are served. The page is `playground/index.html`; the smoke test runs every sample in it, so
+`http://localhost:3000/playground/`. It loads `pkg/web`, includes eight sample flows, a flow editor,
+an input box, an interactive step tracer, HTTP response viewer, and `Run` (Ctrl+Enter) and `Check` buttons.
+The page is `playground/index.html`; the smoke test runs every sample in it, so
 a sample that stops working fails `node tests/smoke.cjs`.
+
+A standalone CLI runner is available via `cli.cjs`:
+`node cli.cjs run <flow.flow> [input.json] [--trace]`, `node cli.cjs check <flow.flow>`, and `node cli.cjs services`.
 
 ## Server
 
@@ -126,7 +137,7 @@ folder is read on every request, so a new flow needs no restart.
 | `GET /playground/` | The browser page |
 
 A `Dockerfile` (Node 22 Alpine) copies the server, playground, `output/` and the built `pkg/`;
-run `./build.ps1` first.
+run `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
 
 ## Generating flows for this runtime
 
@@ -141,7 +152,7 @@ run here.
 | `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | Hand-written lexer and recursive-descent parser for the subset |
 | `src/interp.rs` | Tree-walking interpreter: steps, loops, `TRY`, `EXIT`, expressions |
 | `src/pipeline.rs`, `src/value.rs` | JSON pipeline paths, `%token%` substitution, number and text conversion |
-| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/cache.rs` | The `pub.*` services (169) and their helpers |
+| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/cache.rs`, `src/flowsvc.rs`, `src/httpresp.rs`, `src/xmldata.rs`, `src/mime.rs`, `src/hash.rs` | The `pub.*` services (212) and their helpers |
 | `src/regex.rs` | Optional regex engine, compiled in only with the `regex` feature |
 | `src/lib.rs` | Rust API and the `wasm-bindgen` exports |
 | `docs/supported-subset.md` | What is supported, why, and which behaviours are assumptions |

@@ -1,0 +1,114 @@
+interface Common
+
+service testXMLData (
+    input {
+        String title;
+        String note;
+        String lang;
+        String encode;
+    }
+    output {
+        String xml;
+        String found;
+        String otherParticle;
+    }
+) {
+    INVOKE pub.xmldata:xmlDataToXMLString {
+        input {
+            mapSource {
+                String title;
+                String note;
+                String lang;
+                String encode;
+            }
+            mapTarget {
+                record xmlDataDocument {
+                    record book {
+                        record `*attributes` {
+                            String lang;
+                        };
+                        String title;
+                        String note;
+                    };
+                };
+                String encode;
+            }
+            copy lang -> `/xmlDataDocument/book/*attributes/lang`;
+            copy title -> `/xmlDataDocument/book/title`;
+            copy note -> `/xmlDataDocument/book/note`;
+            copy encode -> encode;
+        }
+        output {
+            mapSource {
+                String xmlString;
+            }
+            mapTarget {
+                String xml;
+            }
+            copy xmlString -> xml;
+        }
+    }
+    INVOKE pub.xmldata:setInstanceTag {
+        input {
+            mapSource {
+                String lang;
+            }
+            mapTarget {
+                record xmlDataParent {
+                    String id;
+                };
+                String ncName;
+                String particleId;
+                String tagName;
+                String tagValue;
+            }
+            set `/xmlDataParent/id` = "1";
+            set ncName = "book";
+            set particleId = "2";
+            set tagName = "type";
+            copy lang -> tagValue;
+        }
+    }
+    INVOKE pub.xmldata:getInstanceTag {
+        input {
+            mapTarget {
+                String ncName;
+                String particleId;
+                String tagName;
+            }
+            set ncName = "book";
+            set particleId = "2";
+            set tagName = "type";
+        }
+        output {
+            mapSource {
+                String tagValue;
+            }
+            mapTarget {
+                String found;
+            }
+            copy tagValue -> found;
+        }
+    }
+    INVOKE pub.xmldata:getInstanceTag {
+        input {
+            mapTarget {
+                String ncName;
+                String particleId;
+                String tagName;
+            }
+            set ncName = "book";
+            set particleId = "1";
+            set tagName = "type";
+        }
+        output {
+            mapSource {
+                String tagValue;
+            }
+            mapTarget {
+                String otherParticle;
+            }
+            copy tagValue -> otherParticle;
+        }
+    }
+}

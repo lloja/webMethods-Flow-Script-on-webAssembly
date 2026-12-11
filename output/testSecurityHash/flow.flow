@@ -1,0 +1,39 @@
+interface Common
+
+service testSecurityHash (
+    input {
+        String text;
+        String algorithm;
+    }
+    output {
+        String hash;
+        String hashStatus;
+    }
+) {
+    INVOKE pub.security:generateHashValue {
+        input {
+            mapSource {
+                String text;
+                String algorithm;
+            }
+            mapTarget {
+                String inputString;
+                String hashAlgorithm;
+            }
+            copy text -> inputString;
+            copy algorithm -> hashAlgorithm;
+        }
+        output {
+            mapSource {
+                String hashedValue;
+                String status;
+            }
+            mapTarget {
+                String hash;
+                String hashStatus;
+            }
+            copy hashedValue -> hash;
+            copy status -> hashStatus;
+        }
+    }
+}

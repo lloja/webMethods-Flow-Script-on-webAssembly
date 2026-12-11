@@ -1,0 +1,20 @@
+[
+    {
+        "name": "xmlDataToXMLString writes the *attributes as attributes, no escaping by default; tags are per particle",
+        "input": { "title": "R&D <draft>", "note": "n", "lang": "en", "encode": "false" },
+        "expectedOutput": {
+            "xml": "<book lang=\"en\"><title>R&D <draft></title><note>n</note></book>",
+            "found": "en",
+            "otherParticle": null
+        }
+    },
+    {
+        "name": "encode true escapes text and attributes",
+        "input": { "title": "R&D <draft>", "note": "it's", "lang": "e\"n", "encode": "TRUE" },
+        "expectedOutput": {
+            "xml": "<book lang=\"e&quot;n\"><title>R&amp;D &lt;draft&gt;</title><note>it&#39;s</note></book>",
+            "found": "e\"n",
+            "otherParticle": null
+        }
+    }
+]

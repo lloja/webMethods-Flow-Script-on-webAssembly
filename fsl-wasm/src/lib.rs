@@ -10,12 +10,16 @@ pub mod compress;
 pub mod datetime;
 pub mod decimal;
 pub mod error;
+pub mod flowsvc;
+pub mod hash;
 pub mod host;
+pub mod httpresp;
 pub mod interp;
 pub mod iostreams;
 pub mod jsoniter;
 pub mod jsonschema;
 pub mod lexer;
+pub mod mime;
 pub mod parser;
 pub mod pipeline;
 #[cfg(feature = "regex")]
@@ -25,6 +29,7 @@ pub mod storage;
 pub mod textutil;
 pub mod value;
 pub mod xml;
+pub mod xmldata;
 pub mod xmlvalues;
 
 use serde_json::{json, Value};
@@ -48,7 +53,8 @@ fn js_error(e: FlowError) -> JsError {
     JsError::new(&e.to_string())
 }
 
-/// Runs a flow. `input_json` is a JSON object; the result is `{"output": {...}, "logs": [...]}`.
+/// Runs a flow. `input_json` is a JSON object; the result is `{"output": {...}, "logs": [...]}`,
+/// plus `"response"` (see [`httpresp::take`]) when a `pub.flow` response service ran.
 /// `options_json` is optional; `{"trace": true}` adds `"trace": [{step, label?, depth, pipeline,
 /// error?}, ...]` (the pipeline after each step) and `"traceTruncated": true` past the limit.
 /// Parse and run-time failures are thrown as `Error` with the text `Name: message`.
@@ -74,6 +80,9 @@ pub fn run(
     };
     let result = run_flow_traced(source, input, trace).map_err(js_error)?;
     let mut out = json!({ "output": result.output, "logs": result.logs });
+    if let Some(response) = result.response {
+        out["response"] = response;
+    }
     if trace {
         let entries: Vec<Value> = result
             .trace

@@ -1,0 +1,257 @@
+interface Common
+
+service testMime (
+    input {
+        String message;
+        String index;
+        String partId;
+        String subject;
+    }
+    output {
+        String numParts;
+        String contentType;
+        String primaryType;
+        String subType;
+        String partBody;
+        String partBodyById;
+        String partType;
+        String partEncoded;
+        String merged;
+    }
+) {
+    INVOKE pub.io:stringToStream {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String message;
+            }
+            mapTarget {
+                String string;
+            }
+            copy message -> string;
+        }
+    }
+    INVOKE pub.mime:createMimeData {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                Object inputStream;
+            }
+            mapTarget {
+                Object input;
+            }
+            copy inputStream -> input;
+        }
+    }
+    INVOKE pub.mime:getNumParts {
+        validateInput: false
+        validateOutput: false
+        output {
+            mapSource {
+                String numParts;
+            }
+            mapTarget {
+                String numParts;
+            }
+            copy numParts -> numParts;
+        }
+    }
+    INVOKE pub.mime:getContentType {
+        validateInput: false
+        validateOutput: false
+        output {
+            mapSource {
+                String contentType;
+            }
+            mapTarget {
+                String contentType;
+            }
+            copy contentType -> contentType;
+        }
+    }
+    INVOKE pub.mime:getPrimaryContentType {
+        validateInput: false
+        validateOutput: false
+        output {
+            mapSource {
+                String primContentType;
+            }
+            mapTarget {
+                String primaryType;
+            }
+            copy primContentType -> primaryType;
+        }
+    }
+    INVOKE pub.mime:getSubContentType {
+        validateInput: false
+        validateOutput: false
+        output {
+            mapSource {
+                String subContentType;
+            }
+            mapTarget {
+                String subType;
+            }
+            copy subContentType -> subType;
+        }
+    }
+    INVOKE pub.mime:getBodyPartContent {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String index;
+            }
+            mapTarget {
+                String index;
+            }
+            copy index -> index;
+        }
+    }
+    INVOKE pub.io:streamToString {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                Object content;
+            }
+            mapTarget {
+                Object inputStream;
+            }
+            copy content -> inputStream;
+        }
+        output {
+            mapSource {
+                String string;
+            }
+            mapTarget {
+                String partBody;
+            }
+            copy string -> partBody;
+        }
+    }
+    INVOKE pub.mime:getBodyPartHeader {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String index;
+            }
+            mapTarget {
+                String index;
+                String decodeHeaders;
+            }
+            copy index -> index;
+            set decodeHeaders = "true";
+        }
+        output {
+            mapSource {
+                record mimeHeader {
+                    String `Content-Type`;
+                    String `Content-Transfer-Encoding`;
+                };
+            }
+            mapTarget {
+                String partType;
+                String partEncoded;
+            }
+            copy `/mimeHeader/Content-Type` -> partType;
+            copy `/mimeHeader/Content-Transfer-Encoding` -> partEncoded;
+        }
+    }
+    INVOKE pub.mime:getBodyPartContent {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String partId;
+            }
+            mapTarget {
+                String index;
+                String contentID;
+            }
+            set index = "0";
+            copy partId -> contentID;
+        }
+    }
+    INVOKE pub.io:streamToString {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                Object content;
+            }
+            mapTarget {
+                Object inputStream;
+            }
+            copy content -> inputStream;
+        }
+        output {
+            mapSource {
+                String string;
+            }
+            mapTarget {
+                String partBodyById;
+            }
+            copy string -> partBodyById;
+        }
+    }
+    INVOKE pub.string:stringToBytes {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String message;
+            }
+            mapTarget {
+                String string;
+            }
+            copy message -> string;
+        }
+    }
+    INVOKE pub.mime:mergeHeaderAndBody {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String subject;
+                Object bytes;
+            }
+            mapTarget {
+                record headerLines {
+                    String Subject;
+                };
+                record body {
+                    Object bytes;
+                };
+            }
+            copy subject -> `/headerLines/Subject`;
+            copy bytes -> `/body/bytes`;
+        }
+    }
+    INVOKE pub.io:streamToString {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                Object stream;
+            }
+            mapTarget {
+                Object inputStream;
+            }
+            copy stream -> inputStream;
+        }
+        output {
+            mapSource {
+                String string;
+            }
+            mapTarget {
+                String merged;
+            }
+            copy string -> merged;
+        }
+    }
+}
+

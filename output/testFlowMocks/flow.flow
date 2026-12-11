@@ -1,0 +1,73 @@
+interface Sandbox
+service testFlowMocks (
+    input { String case; String entryType; String id; String e2emTransactionId; }
+    output { String protocol; String subprotocol; String id; String e2emTransactionId; String done; }
+) {
+    BRANCH {
+        switch: "/case"
+        SEQUENCE {
+            label: "1"
+            INVOKE pub.flow:getTransportInfo {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        Document transport {
+                            String protocol;
+                            String subprotocol;
+                        }
+                    }
+                    mapTarget {
+                        String protocol;
+                        String subprotocol;
+                    }
+                    copy transport/protocol -> protocol;
+                    copy transport/subprotocol -> subprotocol;
+                }
+            }
+        }
+        SEQUENCE {
+            label: "2"
+            INVOKE pub.flow:getSession {
+                validateInput: false
+                validateOutput: false
+            }
+            MAP {
+                mapTarget {
+                    String done;
+                }
+                set done = "yes";
+            }
+        }
+        SEQUENCE {
+            label: "3"
+            INVOKE pub.flow:setActivityLog {
+                validateInput: false
+                validateOutput: false
+            }
+            MAP {
+                mapTarget {
+                    String done;
+                }
+                set done = "yes";
+            }
+        }
+        SEQUENCE {
+            label: "4"
+            INVOKE pub.flow:setCustomContextID {
+                validateInput: false
+                validateOutput: false
+            }
+            INVOKE pub.flow:setCustomTransactionId {
+                validateInput: false
+                validateOutput: false
+            }
+            MAP {
+                mapTarget {
+                    String done;
+                }
+                set done = "yes";
+            }
+        }
+    }
+}

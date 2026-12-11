@@ -1,0 +1,34 @@
+[
+    {
+        "name": "clearPipeline keeps only the preserved fields",
+        "input": { "case": "1", "a": "A", "b": "B", "c": "C" },
+        "expectedOutput": { "a": "A", "c": "C" }
+    },
+    {
+        "name": "restorePipeline brings back the pipeline that savePipeline saved",
+        "input": { "case": "2", "a": "orig" },
+        "expectedOutput": { "a": "orig" }
+    },
+    {
+        "name": "restorePipeline with $merge and $remove; a second restore fails",
+        "input": { "case": "3", "a": "saved" },
+        "expectedOutput": {
+            "a": "saved",
+            "b": "now",
+            "restoreError": "[ISS.0086.9025] Saved pipeline two does not exist"
+        }
+    },
+    {
+        "name": "invokeService runs pub.math:addInts and refuses an unsupported service",
+        "input": { "case": "4", "num1": "2", "num2": "3" },
+        "expectedOutput": {
+            "value": "5",
+            "invokeError": "[ISS.0026.9201] Unknown service: pub.client:http"
+        }
+    },
+    {
+        "name": "tracePipeline and getCallingService run and return nothing",
+        "input": { "case": "5", "a": "x" },
+        "expectedOutput": { "a": "x", "done": "yes" }
+    }
+]

@@ -1,0 +1,84 @@
+interface Sandbox
+service testHttpResponse (
+    input { String case; }
+    output { String done; }
+) {
+    BRANCH {
+        switch: "/case"
+        SEQUENCE {
+            label: "1"
+            INVOKE pub.flow:setResponseCode {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String responseCode;
+                        String reasonPhrase;
+                    }
+                    set responseCode = "201";
+                    set reasonPhrase = "Made";
+                }
+            }
+            INVOKE pub.flow:setResponseHeader {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String fieldName;
+                        String fieldValue;
+                    }
+                    set fieldName = "X-A";
+                    set fieldValue = "1";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String done;
+                }
+                set done = "json";
+            }
+        }
+        SEQUENCE {
+            label: "2"
+            MAP {
+                mapTarget {
+                    record httpResponse {
+                        String responseCode;
+                        String reasonPhrase;
+                        String responseString;
+                        String contentType;
+                        recordList headers {
+                            String fieldName;
+                            String fieldValue;
+                        }
+                    }
+                }
+                set httpResponse/responseCode = "202";
+                set httpResponse/reasonPhrase = "Taken";
+                set httpResponse/responseString = "hello";
+                set httpResponse/contentType = "text/plain";
+                set httpResponse/headers[0]/fieldName = "X-H";
+                set httpResponse/headers[0]/fieldValue = "v";
+            }
+            INVOKE pub.flow:setHTTPResponse {
+                validateInput: false
+                validateOutput: false
+            }
+        }
+        SEQUENCE {
+            label: "3"
+            INVOKE pub.flow:setHTTPResponse {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        record httpResponse {
+                            String responseCode;
+                        }
+                    }
+                    set httpResponse/responseCode = "299";
+                }
+            }
+        }
+    }
+}

@@ -7,14 +7,13 @@ service testStorage (
     output {
         String addNew;
         String addExisting;
-        String addExistingError;
         String fetchedName;
         String[] allKeys;
         String removed;
         String removedAgain;
         String afterRemove;
         String deletedCount;
-        String closedError;
+        String afterClose;
     }
 ) {
     INVOKE pub.storage:registerStore {
@@ -87,14 +86,11 @@ service testStorage (
         output {
             mapSource {
                 String result;
-                String error;
             }
             mapTarget {
                 String addExisting;
-                String addExistingError;
             }
             copy result -> addExisting;
-            copy error -> addExistingError;
         }
     }
     INVOKE pub.storage:get {
@@ -218,36 +214,25 @@ service testStorage (
             set storeName = "orders";
         }
     }
-    TRY {
-        INVOKE pub.storage:get {
-            input {
-                mapTarget {
-                    String storeName;
-                    String key;
-                }
-                set storeName = "orders";
-                set key = "b";
-            }
-        }
-    } CATCH {
-        INVOKE pub.flow:getLastFailureCaught {
-            output {
-                mapSource {
-                    String failureMessage;
-                }
-                mapTarget {
-                    String closedError;
-                }
-                copy failureMessage -> closedError;
-            }
-        }
-    }
-    INVOKE pub.storage:registerStore {
+    INVOKE pub.storage:get {
         input {
             mapTarget {
                 String storeName;
+                String key;
             }
             set storeName = "orders";
+            set key = "b";
+        }
+        output {
+            mapSource {
+                record value {
+                    String name;
+                };
+            }
+            mapTarget {
+                String afterClose;
+            }
+            copy value/name -> afterClose;
         }
     }
     INVOKE pub.storage:deleteStore {
@@ -275,7 +260,6 @@ service testStorage (
                 String name;
             };
             String result;
-            String error;
             String[] keys;
             String[] keysAfter;
             String[] fromList;
@@ -286,7 +270,6 @@ service testStorage (
         drop key;
         drop value;
         drop result;
-        drop error;
         drop keys;
         drop keysAfter;
         drop fromList;

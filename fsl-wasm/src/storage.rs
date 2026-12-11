@@ -3,21 +3,41 @@
 //! Replicates webMethods Integration Server's in-memory key-value stores. Stores are named
 //! collections of Documents, indexed by string keys.
 //!
+//! Checked on a real Integration Server 11.1 (2026-12-09, `/invoke/pub.storage/<name>`):
+//! - A store exists as soon as something is put or added; `registerStore` and `closeStore` change
+//!   nothing (a closed store keeps working and keeps its data). `keys` of an empty or unknown
+//!   store gives a null `keys`; `get` of a missing key leaves `value` alone; `remove` of a missing
+//!   key and `deleteStore` of an unknown store give `false` and `0`.
+//! - `add` of an existing key gives `result` `false` and no `error`.
+//! - A missing or empty `storeName` fails with `[ISS.0086.9124] Invalid datastore name` (a store
+//!   named " " is fine); a missing or empty `key` fails with `9128` (put), `9127` (add), `9129`
+//!   (get) or `9131` (remove). `registerStore` and `closeStore` accept anything.
+//! - `waitLength` is parsed by `put`, `get` and `deleteStore` only: text that is not a number fails
+//!   with `java.text.ParseException: Unparseable number: "abc"`. Nothing ever waits here.
+//! - `put` without `value` stores an entry without a value (`get` then returns no `value`).
+//! - `get` of an entry that exists locks it: `SHARE` by default, or the `lockMode`, plus a `SHARE`
+//!   lock on the store. Nothing is locked when the key is missing.
+//! - `listLocks` returns nothing at all (no `locks` field) when there are no locks; `count` is a
+//!   number and `time` is a Java date text (`Wed Dec 09 13:05:59 GMT 2026`). `releaseLocks` with
+//!   neither `ids` nor `holders` releases nothing (`count` 0) and returns the count as a number.
+//!
 //! Locks follow the service `Sandbox/testStorageLocks` run on a real server (2026-12-08, see
 //! `output/testStorageLocks`): `lockMode` is `EXCLUSIVE` or `SHARE` (any case, empty means
-//! `EXCLUSIVE`, `READ` is taken as `SHARE`), anything else fails with `[ISS.0086.9125]`.
+//! `EXCLUSIVE` for `lock`, `READ` is taken as `SHARE`), anything else fails with `[ISS.0086.9125]`.
 //! A lock on a store is listed with `target` = the store name; a lock on an entry with `target` =
 //! `<store>_<key>`, and it also adds a `SHARE` lock on the store unless the holder already has an
 //! `EXCLUSIVE` lock on it. Unlocking an entry removes the entry lock and one such `SHARE` lock.
-//! `releaseLocks` returns the number of locks it removed as a number. Nothing ever waits.
-//! Not checked on the server: the `count` and `time` of a lock, the id format, the effect of
-//! `put` and of `get` with a `lockMode` on locks, `unlock` of a store that also has entry locks.
+//! Nothing ever waits.
+//! Not checked on the server (one thread, one flow): that `put` releases the entry locks of the
+//! thread (the documentation says so; it is what this module does), the `count` of a repeated lock,
+//! the id format, `unlock` of a store that also has entry locks.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
+use crate::datetime;
 use crate::error::FlowError;
 use crate::host;
 use crate::services::{list, out, s, set, Res};
@@ -31,11 +51,15 @@ const HOLDER: &str = "_DataStore_00000000000000000000000000000001:1";
 const MAX_STORES: usize = 256;
 /// Maximum number of keys in a single store.
 const MAX_KEYS_PER_STORE: usize = 10_000;
+/// Maximum number of locks held at once.
+const MAX_LOCKS: usize = 10_000;
 
-#[derive(Debug, Clone)]
+const INVALID_STORE: &str = "[ISS.0086.9124] Invalid datastore name";
+
+#[derive(Debug, Clone, Default)]
 struct Store {
+    /// A `Value::Null` entry was put without a `value`.
     entries: HashMap<String, Value>,
-    closed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -55,7 +79,12 @@ struct StorageState {
 }
 
 impl StorageState {
-    fn add_lock(&mut self, target: String, lock_type: &'static str) {
+    fn add_lock(&mut self, target: String, lock_type: &'static str) -> Res {
+        if self.locks.len() >= MAX_LOCKS {
+            return Err(FlowError::service(format!(
+                "maximum number of locks ({MAX_LOCKS}) reached"
+            )));
+        }
         self.lock_count += 1;
         self.locks.push(Lock {
             id: format!("{HOLDER}{:08x}", self.lock_count),
@@ -64,6 +93,20 @@ impl StorageState {
             holder: HOLDER.to_string(),
             time: host::now_millis(),
         });
+        Ok(())
+    }
+
+    /// Locks an entry, and the store with a `SHARE` lock unless the holder owns it exclusively.
+    fn lock_entry(&mut self, store: &str, key: &str, lock_type: &'static str) -> Res {
+        let owns_store = self
+            .locks
+            .iter()
+            .any(|l| l.target == store && l.lock_type == EXCLUSIVE);
+        self.add_lock(format!("{store}_{key}"), lock_type)?;
+        if !owns_store {
+            self.add_lock(store.to_string(), SHARE)?;
+        }
+        Ok(())
     }
 
     /// Removes the first lock on `target` (of `lock_type` when given).
@@ -80,13 +123,24 @@ impl StorageState {
             None => false,
         }
     }
+
+    /// The store, created when it does not exist yet.
+    fn store_for_write(&mut self, name: &str) -> Result<&mut Store, FlowError> {
+        if !self.stores.contains_key(name) && self.stores.len() >= MAX_STORES {
+            return Err(FlowError::service(format!(
+                "maximum number of stores ({MAX_STORES}) reached"
+            )));
+        }
+        Ok(self.stores.entry(name.to_string()).or_default())
+    }
 }
 
-/// The lock type asked for by `lockMode` (also used by `get`).
-fn lock_type_of(p: &Value) -> Result<&'static str, FlowError> {
+/// The lock type asked for by `lockMode`; `default` when it is empty.
+fn lock_type_of(p: &Value, default: &'static str) -> Result<&'static str, FlowError> {
     let mode = s(p, "lockMode");
     match mode.to_ascii_uppercase().as_str() {
-        "" | EXCLUSIVE => Ok(EXCLUSIVE),
+        "" => Ok(default),
+        EXCLUSIVE => Ok(EXCLUSIVE),
         SHARE | "READ" => Ok(SHARE),
         _ => Err(FlowError::service(format!(
             "[ISS.0086.9125] lockMode must be \"EXCLUSIVE\" or \"SHARE\". Supplied value was {mode}."
@@ -106,6 +160,49 @@ pub fn reset_all() {
         st.locks.clear();
         st.lock_count = 0;
     });
+}
+
+/// The `storeName` input; a missing or empty name fails as on the server.
+fn store_name(p: &Value) -> Result<String, FlowError> {
+    let name = s(p, "storeName");
+    if name.is_empty() {
+        return Err(FlowError::service(INVALID_STORE));
+    }
+    Ok(name)
+}
+
+/// The `key` input; a missing or empty key fails with `message` (the server's text).
+fn key_of(p: &Value, message: &str) -> Result<String, FlowError> {
+    let key = s(p, "key");
+    if key.is_empty() {
+        return Err(FlowError::service(message));
+    }
+    Ok(key)
+}
+
+/// `waitLength` must read as a number, as `java.text.NumberFormat.parse` does (only `put`, `get`
+/// and `deleteStore` read it on the server).
+fn check_wait_length(p: &Value) -> Res {
+    let text = s(p, "waitLength");
+    let rest = text.strip_prefix('-').unwrap_or(&text);
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    if text.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit()) {
+        return Ok(());
+    }
+    Err(FlowError::service(format!(
+        "java.text.ParseException: Unparseable number: \"{text}\""
+    )))
+}
+
+/// The `value` input: a Document, or null when it is missing.
+fn value_of(p: &Value) -> Result<Value, FlowError> {
+    match p.get("value") {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(Value::String(_)) => Err(FlowError::service(
+            "java.lang.String incompatible with com.wm.data.IData",
+        )),
+        Some(v) => Ok(v.clone()),
+    }
 }
 
 /// Dispatches a `pub.storage:*` service call.
@@ -129,278 +226,161 @@ pub fn call(name: &str, p: &mut Value) -> Res {
     }
 }
 
+/// Creates the store when it has a name; the server accepts any input.
 fn register_store(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
+    let name = s(p, "storeName");
+    if name.is_empty() {
+        return Ok(());
     }
-    STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(store) = st.stores.get_mut(&store_name) {
-            store.closed = false;
-        } else {
-            if st.stores.len() >= MAX_STORES {
-                return Err(FlowError::service(format!(
-                    "maximum number of stores ({MAX_STORES}) reached"
-                )));
-            }
-            st.stores.insert(
-                store_name,
-                Store {
-                    entries: HashMap::new(),
-                    closed: false,
-                },
-            );
-        }
-        Ok(())
-    })
+    STATE.with(|cell| cell.borrow_mut().store_for_write(&name).map(|_| ()))
 }
 
 fn put(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    let key = s(p, "key");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
-    if key.trim().is_empty() {
-        return Err(FlowError::service("key is required"));
-    }
-    let value = p
-        .get("value")
-        .cloned()
-        .unwrap_or(Value::Object(Default::default()));
+    let store_name = store_name(p)?;
+    let key = key_of(
+        p,
+        "[ISS.0086.9128] key of entry to insert or update can not be null",
+    )?;
+    check_wait_length(p)?;
+    let value = value_of(p)?;
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        let store = st
-            .stores
-            .entry(store_name.clone())
-            .or_insert_with(|| Store {
-                entries: HashMap::new(),
-                closed: false,
-            });
-        if store.closed {
-            return Err(FlowError::service(format!(
-                "Store '{store_name}' is closed"
-            )));
-        }
+        let store = st.store_for_write(&store_name)?;
         if store.entries.len() >= MAX_KEYS_PER_STORE && !store.entries.contains_key(&key) {
             return Err(FlowError::service(format!(
                 "Store '{store_name}' reached maximum keys limit ({MAX_KEYS_PER_STORE})"
             )));
         }
-        store.entries.insert(key, value);
+        store.entries.insert(key.clone(), value);
+        // put releases the locks the thread holds on the entry
+        let target = format!("{store_name}_{key}");
+        while st.remove_lock(&target, None) {
+            st.remove_lock(&store_name, Some(SHARE));
+        }
         Ok(())
     })
 }
 
 fn add(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    let key = s(p, "key");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
-    if key.trim().is_empty() {
-        return Err(FlowError::service("key is required"));
-    }
-    let value = p
-        .get("value")
-        .cloned()
-        .unwrap_or(Value::Object(Default::default()));
+    let store_name = store_name(p)?;
+    let key = key_of(p, "[ISS.0086.9127] key of value to add can not be null")?;
+    let value = value_of(p)?;
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        let store = st
-            .stores
-            .entry(store_name.clone())
-            .or_insert_with(|| Store {
-                entries: HashMap::new(),
-                closed: false,
-            });
-        if store.closed {
+        let store = st.store_for_write(&store_name)?;
+        if store.entries.contains_key(&key) {
+            return out(p, "result", "false".to_string());
+        }
+        if store.entries.len() >= MAX_KEYS_PER_STORE {
             return Err(FlowError::service(format!(
-                "Store '{store_name}' is closed"
+                "Store '{store_name}' reached maximum keys limit ({MAX_KEYS_PER_STORE})"
             )));
         }
-        if store.entries.contains_key(&key) {
-            out(p, "result", "false".to_string())?;
-            out(
-                p,
-                "error",
-                format!("Key '{key}' already exists in store '{store_name}'"),
-            )?;
-        } else {
-            if store.entries.len() >= MAX_KEYS_PER_STORE {
-                return Err(FlowError::service(format!(
-                    "Store '{store_name}' reached maximum keys limit ({MAX_KEYS_PER_STORE})"
-                )));
-            }
-            store.entries.insert(key, value);
-            out(p, "result", "true".to_string())?;
-        }
-        Ok(())
+        store.entries.insert(key, value);
+        out(p, "result", "true".to_string())
     })
 }
 
 fn get(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    let key = s(p, "key");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
-    if key.trim().is_empty() {
-        return Err(FlowError::service("key is required"));
-    }
-    lock_type_of(p)?;
+    let store_name = store_name(p)?;
+    let key = key_of(p, "[ISS.0086.9129] key of entry to get can not be null")?;
+    check_wait_length(p)?;
+    let lock_type = lock_type_of(p, SHARE)?;
 
     STATE.with(|cell| {
-        let st = cell.borrow();
-        if let Some(store) = st.stores.get(&store_name) {
-            if store.closed {
-                return Err(FlowError::service(format!(
-                    "Store '{store_name}' is closed"
-                )));
+        let mut st = cell.borrow_mut();
+        let found = st
+            .stores
+            .get(&store_name)
+            .and_then(|store| store.entries.get(&key))
+            .cloned();
+        // a missing key leaves `value` alone; an existing entry is locked
+        if let Some(value) = found {
+            st.lock_entry(&store_name, &key, lock_type)?;
+            if !value.is_null() {
+                set(p, "value", value)?;
             }
-            if let Some(val) = store.entries.get(&key) {
-                set(p, "value", val.clone())?;
-            } else {
-                set(p, "value", Value::Null)?;
-            }
-        } else {
-            set(p, "value", Value::Null)?;
         }
         Ok(())
     })
 }
 
 fn remove(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    let key = s(p, "key");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
-    if key.trim().is_empty() {
-        return Err(FlowError::service("key is required"));
-    }
+    let store_name = store_name(p)?;
+    let key = key_of(p, "[ISS.0086.9131] key of entry to remove can not be null")?;
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        if let Some(store) = st.stores.get_mut(&store_name) {
-            if store.closed {
-                return Err(FlowError::service(format!(
-                    "Store '{store_name}' is closed"
-                )));
-            }
-            let removed = store.entries.remove(&key).is_some();
-            out(
-                p,
-                "result",
-                if removed {
-                    "true".to_string()
-                } else {
-                    "false".to_string()
-                },
-            )?;
-        } else {
-            out(p, "result", "false".to_string())?;
-        }
-        Ok(())
+        let removed = st
+            .stores
+            .get_mut(&store_name)
+            .is_some_and(|store| store.entries.remove(&key).is_some());
+        out(p, "result", removed.to_string())
     })
 }
 
 fn keys(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
+    let store_name = store_name(p)?;
 
     STATE.with(|cell| {
         let st = cell.borrow();
-        if let Some(store) = st.stores.get(&store_name) {
-            if store.closed {
-                return Err(FlowError::service(format!(
-                    "Store '{store_name}' is closed"
-                )));
-            }
-            let mut k_list: Vec<String> = store.entries.keys().cloned().collect();
-            k_list.sort();
-            let arr: Vec<Value> = k_list.into_iter().map(Value::String).collect();
-            set(p, "keys", Value::Array(arr))?;
+        let mut names: Vec<&String> = st
+            .stores
+            .get(&store_name)
+            .map(|store| store.entries.keys().collect())
+            .unwrap_or_default();
+        names.sort();
+        let value = if names.is_empty() {
+            Value::Null
         } else {
-            set(p, "keys", Value::Array(vec![]))?;
-        }
-        Ok(())
+            Value::Array(names.into_iter().cloned().map(Value::String).collect())
+        };
+        set(p, "keys", value)
     })
 }
 
 fn delete_store(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
+    let store_name = store_name(p)?;
+    check_wait_length(p)?;
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        let count = if let Some(store) = st.stores.remove(&store_name) {
-            store.entries.len()
-        } else {
-            0
-        };
+        let count = st
+            .stores
+            .remove(&store_name)
+            .map_or(0, |store| store.entries.len());
         let entry_prefix = format!("{store_name}_");
         st.locks
             .retain(|l| l.target != store_name && !l.target.starts_with(&entry_prefix));
-        out(p, "count", count.to_string())?;
-        Ok(())
+        out(p, "count", count.to_string())
     })
 }
 
-fn close_store(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
-
-    STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(store) = st.stores.get_mut(&store_name) {
-            store.closed = true;
-        }
-        Ok(())
-    })
+/// Obsolete on the server: the store stays usable and keeps its data.
+fn close_store(_p: &mut Value) -> Res {
+    Ok(())
 }
 
 fn lock(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
+    let store_name = store_name(p)?;
     let key = s(p, "key");
-    let lock_type = lock_type_of(p)?;
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
+    let lock_type = lock_type_of(p, EXCLUSIVE)?;
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         if key.is_empty() {
-            st.add_lock(store_name, lock_type);
+            st.add_lock(store_name, lock_type)
         } else {
-            let owns_store = st
-                .locks
-                .iter()
-                .any(|l| l.target == store_name && l.lock_type == EXCLUSIVE);
-            st.add_lock(format!("{store_name}_{key}"), lock_type);
-            if !owns_store {
-                st.add_lock(store_name, SHARE);
-            }
+            st.lock_entry(&store_name, &key, lock_type)
         }
-        Ok(())
     })
 }
 
 fn unlock(p: &mut Value) -> Res {
-    let store_name = s(p, "storeName");
+    let store_name = store_name(p)?;
     let key = s(p, "key");
-    if store_name.trim().is_empty() {
-        return Err(FlowError::service("storeName is required"));
-    }
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -427,40 +407,54 @@ fn list_locks(p: &mut Value) -> Res {
                     && (target_filter.is_empty() || l.target == target_filter)
             })
             .map(|l| {
+                let time = datetime::format(l.time, 0, "EEE MMM dd HH:mm:ss 'GMT' yyyy")
+                    .unwrap_or_default();
                 json!({
                     "id": l.id,
                     "target": l.target,
                     "holder": l.holder,
                     "type": l.lock_type,
-                    "count": "1",
-                    "time": l.time.to_string(),
+                    "count": 1,
+                    "time": time,
                 })
             })
             .collect();
 
-        set(p, "locks", Value::Array(locks))?;
-        Ok(())
+        // the server returns no `locks` at all when there is none
+        if locks.is_empty() {
+            return Ok(());
+        }
+        set(p, "locks", Value::Array(locks))
     })
 }
 
+/// The texts of a String or String List input.
+fn texts(p: &Value, name: &str) -> Vec<String> {
+    match p.get(name) {
+        Some(Value::String(t)) if !t.is_empty() => vec![t.clone()],
+        _ => list(p, name)
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(String::from)
+            .collect(),
+    }
+}
+
+/// Releases the locks of the given ids, or else of the given holders; with neither, nothing.
 fn release_locks(p: &mut Value) -> Res {
-    let holders: Vec<String> = list(p, "holders")
-        .iter()
-        .filter_map(|v| v.as_str())
-        .map(String::from)
-        .collect();
+    let ids = texts(p, "ids");
+    let holders = texts(p, "holders");
 
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let initial_count = st.locks.len();
-        if holders.is_empty() {
-            st.locks.clear();
-        } else {
+        if !ids.is_empty() {
+            st.locks.retain(|l| !ids.contains(&l.id));
+        } else if !holders.is_empty() {
             st.locks.retain(|l| !holders.contains(&l.holder));
         }
         let released = initial_count - st.locks.len();
-        set(p, "count", json!(released))?;
-        Ok(())
+        set(p, "count", json!(released))
     })
 }
 
@@ -499,7 +493,7 @@ mod tests {
         call("pub.storage:get", &mut p).unwrap();
         assert_eq!(p["value"]["item"], "laptop");
 
-        // 4. add existing (fails)
+        // 4. add existing (fails, and gives no error text, as on the server)
         let mut p = json!({
             "storeName": "orders",
             "key": "ord-100",
@@ -507,7 +501,7 @@ mod tests {
         });
         call("pub.storage:add", &mut p).unwrap();
         assert_eq!(p["result"], "false");
-        assert!(p["error"].as_str().unwrap().contains("already exists"));
+        assert!(p.get("error").is_none());
 
         // 5. add new (succeeds)
         let mut p = json!({
@@ -534,13 +528,183 @@ mod tests {
         assert_eq!(p["count"], "1");
     }
 
+    #[test]
+    fn missing_things_as_on_the_server() {
+        reset_all();
+
+        // unknown store: null keys, no value, remove false, deleteStore 0
+        let mut p = json!({ "storeName": "nope" });
+        call("pub.storage:keys", &mut p).unwrap();
+        assert!(p["keys"].is_null());
+        let mut p = json!({ "storeName": "nope", "key": "a" });
+        call("pub.storage:get", &mut p).unwrap();
+        assert!(p.get("value").is_none());
+        call("pub.storage:remove", &mut p).unwrap();
+        assert_eq!(p["result"], "false");
+        let mut p = json!({ "storeName": "nope" });
+        call("pub.storage:deleteStore", &mut p).unwrap();
+        assert_eq!(p["count"], "0");
+
+        // a get of a missing key does not lock anything
+        let mut p = json!({});
+        call("pub.storage:listLocks", &mut p).unwrap();
+        assert!(p.get("locks").is_none());
+
+        // put without a value: the key exists, get gives no value, add finds it
+        let mut p = json!({ "storeName": "s", "key": "n" });
+        call("pub.storage:put", &mut p).unwrap();
+        let mut p = json!({ "storeName": "s", "key": "n" });
+        call("pub.storage:get", &mut p).unwrap();
+        assert!(p.get("value").is_none());
+        let mut p = json!({ "storeName": "s", "key": "n", "value": {} });
+        call("pub.storage:add", &mut p).unwrap();
+        assert_eq!(p["result"], "false");
+
+        // the last key removed: keys is null again
+        let mut p = json!({ "storeName": "s", "key": "n" });
+        call("pub.storage:remove", &mut p).unwrap();
+        let mut p = json!({ "storeName": "s" });
+        call("pub.storage:keys", &mut p).unwrap();
+        assert!(p["keys"].is_null());
+    }
+
+    #[test]
+    fn closed_store_keeps_working() {
+        reset_all();
+        let mut p = json!({ "storeName": "s", "key": "a", "value": { "x": "1" } });
+        call("pub.storage:put", &mut p).unwrap();
+        let mut p = json!({ "storeName": "s" });
+        call("pub.storage:closeStore", &mut p).unwrap();
+        let mut p = json!({ "storeName": "s", "key": "a" });
+        call("pub.storage:get", &mut p).unwrap();
+        assert_eq!(p["value"]["x"], "1");
+    }
+
+    #[test]
+    fn input_errors_use_the_server_codes() {
+        reset_all();
+        let cases = [
+            ("put", json!({"key": "a"}), "9124] Invalid datastore name"),
+            (
+                "put",
+                json!({"storeName": ""}),
+                "9124] Invalid datastore name",
+            ),
+            (
+                "put",
+                json!({"storeName": "s"}),
+                "9128] key of entry to insert",
+            ),
+            ("put", json!({"storeName": "s", "key": ""}), "9128]"),
+            (
+                "add",
+                json!({"storeName": "s"}),
+                "9127] key of value to add",
+            ),
+            (
+                "get",
+                json!({"storeName": "s"}),
+                "9129] key of entry to get",
+            ),
+            (
+                "remove",
+                json!({"storeName": "s"}),
+                "9131] key of entry to remove",
+            ),
+            ("keys", json!({}), "9124]"),
+            ("deleteStore", json!({}), "9124]"),
+            ("lock", json!({}), "9124]"),
+            ("unlock", json!({}), "9124]"),
+            (
+                "put",
+                json!({"storeName": "s", "key": "a", "waitLength": "abc"}),
+                "java.text.ParseException: Unparseable number: \"abc\"",
+            ),
+            (
+                "get",
+                json!({"storeName": "s", "key": "a", "waitLength": "abc"}),
+                "Unparseable number",
+            ),
+            (
+                "deleteStore",
+                json!({"storeName": "s", "waitLength": "abc"}),
+                "Unparseable number",
+            ),
+            (
+                "put",
+                json!({"storeName": "s", "key": "a", "value": "text"}),
+                "java.lang.String incompatible with com.wm.data.IData",
+            ),
+        ];
+        for (name, input, expected) in cases {
+            let mut p = input.clone();
+            let err = call(&format!("pub.storage:{name}"), &mut p)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "{name} {input}: {err}");
+        }
+        // accepted: a blank name, an empty or negative or decimal waitLength, other services
+        for wait in ["", "-5", "1.5", ".5", "12x"] {
+            let mut p = json!({"storeName": " ", "key": "a", "value": {}, "waitLength": wait});
+            call("pub.storage:put", &mut p).unwrap();
+        }
+        for name in ["registerStore", "closeStore"] {
+            let mut p = json!({});
+            call(&format!("pub.storage:{name}"), &mut p).unwrap();
+        }
+        let mut p = json!({"storeName": "s", "key": "a", "waitLength": "abc"});
+        call("pub.storage:remove", &mut p).unwrap();
+        call("pub.storage:keys", &mut p).unwrap();
+        let mut p = json!({"storeName": "s", "waitLength": "abc"});
+        call("pub.storage:lock", &mut p).unwrap();
+    }
+
     fn locks_of(target: Option<&str>) -> Vec<Value> {
         let mut p = match target {
             Some(t) => json!({ "target": t }),
             None => json!({}),
         };
         call("pub.storage:listLocks", &mut p).unwrap();
-        p["locks"].as_array().unwrap().clone()
+        p.get("locks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn get_locks_the_entry_and_put_releases_it() {
+        reset_all();
+        let mut p = json!({ "storeName": "s", "key": "a", "value": {} });
+        call("pub.storage:put", &mut p).unwrap();
+
+        // default lock: SHARE on the entry and on the store
+        let mut p = json!({ "storeName": "s", "key": "a" });
+        call("pub.storage:get", &mut p).unwrap();
+        let all = locks_of(None);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0]["target"], "s_a");
+        assert_eq!(all[0]["type"], "SHARE");
+        assert_eq!(all[1]["target"], "s");
+        assert_eq!(all[1]["type"], "SHARE");
+        assert_eq!(all[0]["count"], json!(1));
+        let time = all[0]["time"].as_str().unwrap();
+        assert!(time.contains(" GMT ") && time.len() == 28, "{time}");
+
+        // put gives the locks back
+        let mut p = json!({ "storeName": "s", "key": "a", "value": {} });
+        call("pub.storage:put", &mut p).unwrap();
+        assert!(locks_of(None).is_empty());
+
+        // EXCLUSIVE on request
+        let mut p = json!({ "storeName": "s", "key": "a", "lockMode": "EXCLUSIVE" });
+        call("pub.storage:get", &mut p).unwrap();
+        assert_eq!(locks_of(Some("s_a"))[0]["type"], "EXCLUSIVE");
+        assert_eq!(locks_of(Some("s"))[0]["type"], "SHARE");
+
+        // unlock gives them back too
+        let mut p = json!({ "storeName": "s", "key": "a" });
+        call("pub.storage:unlock", &mut p).unwrap();
+        assert!(locks_of(None).is_empty());
     }
 
     #[test]
@@ -634,9 +798,22 @@ mod tests {
         assert_eq!(all.len(), 4);
         assert_eq!(locks_of(Some("s")).len(), 2);
 
+        // neither ids nor holders: nothing is released
+        let mut p = json!({});
+        call("pub.storage:releaseLocks", &mut p).unwrap();
+        assert_eq!(p["count"], json!(0));
+        assert_eq!(locks_of(None).len(), 4);
+
+        // ids win over holders
+        let id = all[0]["id"].as_str().unwrap().to_string();
+        let mut p = json!({ "holders": [HOLDER], "ids": [id] });
+        call("pub.storage:releaseLocks", &mut p).unwrap();
+        assert_eq!(p["count"], json!(1));
+        assert_eq!(locks_of(None).len(), 3);
+
         let mut p = json!({ "holders": [HOLDER] });
         call("pub.storage:releaseLocks", &mut p).unwrap();
-        assert_eq!(p["count"], json!(4));
+        assert_eq!(p["count"], json!(3));
         assert!(locks_of(None).is_empty());
     }
 }

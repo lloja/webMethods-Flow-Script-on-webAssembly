@@ -1,0 +1,52 @@
+[
+    {
+        "name": "the salt goes in front of the input: SHA-256 of salt1abc (Integration Server 11.1)",
+        "input": { "text": "abc", "algorithm": "SHA-256", "salt": "salt1" },
+        "expectedOutput": {
+            "hashPlain": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "hashSalted": "afeec3156451702de843cc95ee83e4ac70fb88d60a97a7ca674c2c0804cab4f2",
+            "status": "success",
+            "saltBase64": "c2FsdDE="
+        }
+    },
+    {
+        "name": "MD5 with salt",
+        "input": { "text": "abc", "algorithm": "MD5", "salt": "salt1" },
+        "expectedOutput": {
+            "hashPlain": "900150983cd24fb0d6963f7d28e17f72",
+            "hashSalted": "df22f36d20f94016be24ae2e3dba463a",
+            "status": "success",
+            "saltBase64": "c2FsdDE="
+        }
+    },
+    {
+        "name": "SHA-1 with a one-byte salt",
+        "input": { "text": "abc", "algorithm": "SHA-1", "salt": "s" },
+        "expectedOutput": {
+            "hashPlain": "a9993e364706816aba3e25717850c26c9cd0d89d",
+            "hashSalted": "681107964958a4fbe339d91956569ed7da1ecd1b",
+            "status": "success",
+            "saltBase64": "cw=="
+        }
+    },
+    {
+        "name": "an empty salt gives the plain hash",
+        "input": { "text": "abc", "algorithm": "SHA-256", "salt": "" },
+        "expectedOutput": {
+            "hashPlain": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "hashSalted": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "status": "success",
+            "saltBase64": ""
+        }
+    },
+    {
+        "name": "a blank salt still counts",
+        "input": { "text": "abc", "algorithm": "SHA-256", "salt": " " },
+        "expectedOutput": {
+            "hashPlain": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "hashSalted": "d92b1cb3a32147b86a4db0647e4bf6eda6cf160fd3b2da264c5b088c9f9ccbfa",
+            "status": "success",
+            "saltBase64": "IA=="
+        }
+    }
+]

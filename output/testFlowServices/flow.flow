@@ -1,0 +1,190 @@
+interface Sandbox
+service testFlowServices (
+    input { String case; String a; String b; String c; String num1; String num2; }
+    output { String a; String b; String c; String value; String svcName; String restoreError; String invokeError; String done; }
+) {
+    BRANCH {
+        switch: "/case"
+        SEQUENCE {
+            label: "1"
+            INVOKE pub.flow:clearPipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String[] preserve;
+                    }
+                    set preserve = ["a", "c"];
+                }
+            }
+        }
+        SEQUENCE {
+            label: "2"
+            INVOKE pub.flow:savePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "one";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String a;
+                    String b;
+                }
+                set a = "changed";
+                set b = "new";
+            }
+            INVOKE pub.flow:restorePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "one";
+                }
+            }
+        }
+        SEQUENCE {
+            label: "3"
+            INVOKE pub.flow:savePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                    }
+                    set `$name` = "two";
+                }
+            }
+            MAP {
+                mapTarget {
+                    String a;
+                    String b;
+                }
+                set a = "now";
+                set b = "now";
+            }
+            INVOKE pub.flow:restorePipeline {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String `$name`;
+                        String `$merge`;
+                        String `$remove`;
+                    }
+                    set `$name` = "two";
+                    set `$merge` = "true";
+                    set `$remove` = "true";
+                }
+            }
+            TRY {
+                INVOKE pub.flow:restorePipeline {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String `$name`;
+                        }
+                        set `$name` = "two";
+                    }
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String restoreError;
+                        }
+                        copy failureMessage -> restoreError;
+                    }
+                }
+            }
+        }
+        SEQUENCE {
+            label: "4"
+            INVOKE pub.flow:invokeService {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String ifcname;
+                        String svcname;
+                    }
+                    set ifcname = "pub.math";
+                    set svcname = "addInts";
+                }
+            }
+            TRY {
+                INVOKE pub.flow:invokeService {
+                    validateInput: false
+                    validateOutput: false
+                    input {
+                        mapTarget {
+                            String ifcname;
+                            String svcname;
+                        }
+                        set ifcname = "pub.client";
+                        set svcname = "http";
+                    }
+                }
+            } CATCH {
+                INVOKE pub.flow:getLastFailureCaught {
+                    validateInput: false
+                    validateOutput: false
+                    output {
+                        mapSource {
+                            String failureMessage;
+                        }
+                        mapTarget {
+                            String invokeError;
+                        }
+                        copy failureMessage -> invokeError;
+                    }
+                }
+            }
+        }
+        SEQUENCE {
+            label: "5"
+            INVOKE pub.flow:tracePipeline {
+                validateInput: false
+                validateOutput: false
+            }
+            INVOKE pub.flow:getCallingService {
+                validateInput: false
+                validateOutput: false
+            }
+            MAP {
+                mapTarget {
+                    String done;
+                }
+                set done = "yes";
+            }
+        }
+    }
+    MAP {
+        mapSource {
+            String `$name`;
+            String `$merge`;
+            String `$remove`;
+            String[] preserve;
+            String ifcname;
+            String svcname;
+        }
+        drop `$name`;
+        drop `$merge`;
+        drop `$remove`;
+        drop preserve;
+        drop ifcname;
+        drop svcname;
+    }
+}
