@@ -1,0 +1,85 @@
+interface Common
+
+service testSmtp (
+    input {
+        String mailhost;
+        String mailhostPort;
+        String `to`;
+        String cc;
+        String bcc;
+        String `from`;
+        String subject;
+        String subjectCharset;
+        String body;
+        String charset;
+    }
+    output {
+        String status;
+        String error;
+    }
+) {
+    TRY {
+        INVOKE pub.client:smtp {
+            validateInput: false
+            validateOutput: false
+            input {
+                mapSource {
+                    String mailhost;
+                    String mailhostPort;
+                    String `to`;
+                    String cc;
+                    String bcc;
+                    String `from`;
+                    String subject;
+                    String subjectCharset;
+                    String body;
+                    String charset;
+                }
+                mapTarget {
+                    String mailhost;
+                    String mailhostPort;
+                    String `to`;
+                    String cc;
+                    String bcc;
+                    String `from`;
+                    String subject;
+                    String subjectCharset;
+                    String body;
+                    String charset;
+                }
+                copy mailhost -> mailhost;
+                copy mailhostPort -> mailhostPort;
+                copy `to` -> `to`;
+                copy cc -> cc;
+                copy bcc -> bcc;
+                copy `from` -> `from`;
+                copy subject -> subject;
+                copy subjectCharset -> subjectCharset;
+                copy body -> body;
+                copy charset -> charset;
+            }
+            output {
+                mapSource {
+                    String status;
+                }
+                mapTarget {
+                    String status;
+                }
+                copy status -> status;
+            }
+        }
+    }
+    CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String error;
+                }
+                copy failureMessage -> error;
+            }
+        }
+    }
+}

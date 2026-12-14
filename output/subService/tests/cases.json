@@ -1,0 +1,7 @@
+[
+  {
+    "name": "base64 encodes input string",
+    "input": { "in": "Hello World" },
+    "expectedOutput": { "out": "SGVsbG8gV29ybGQ=" }
+  }
+]

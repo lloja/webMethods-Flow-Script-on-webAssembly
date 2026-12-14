@@ -1,0 +1,7 @@
+[
+  {
+    "name": "calls subService which is not a built-in WASM service",
+    "input": { "content": "Hello World" },
+    "expectedError": "service Sandpit:subService is not supported by the WASM runtime"
+  }
+]

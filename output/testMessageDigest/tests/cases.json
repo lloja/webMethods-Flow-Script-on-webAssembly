@@ -1,0 +1,86 @@
+[
+    {
+        "name": "createMessageDigest MD5 of \"abc\" (value from Node crypto)",
+        "input": {
+            "text": "abc",
+            "algorithm": "MD5"
+        },
+        "expectedOutput": {
+            "digestBase64": "kAFQmDzST7DWlj99KOF/cg=="
+        }
+    },
+    {
+        "name": "createMessageDigest SHA-1 of \"abc\" (value from Node crypto)",
+        "input": {
+            "text": "abc",
+            "algorithm": "SHA-1"
+        },
+        "expectedOutput": {
+            "digestBase64": "qZk+NkcGgWq6PiVxeFDCbJzQ2J0="
+        }
+    },
+    {
+        "name": "createMessageDigest SHA-256 of \"abc\" (value from Node crypto)",
+        "input": {
+            "text": "abc",
+            "algorithm": "SHA-256"
+        },
+        "expectedOutput": {
+            "digestBase64": "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+        }
+    },
+    {
+        "name": "createMessageDigest SHA-384 of \"abc\" (value from Node crypto)",
+        "input": {
+            "text": "abc",
+            "algorithm": "SHA-384"
+        },
+        "expectedOutput": {
+            "digestBase64": "ywB1P0WjXou1oD1pmsZQBycsMqsO3tFjGotgWkP/W+2AhgcroefMI1i67KE0yCWn"
+        }
+    },
+    {
+        "name": "createMessageDigest SHA-512 of \"abc\" (value from Node crypto)",
+        "input": {
+            "text": "abc",
+            "algorithm": "SHA-512"
+        },
+        "expectedOutput": {
+            "digestBase64": "3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw=="
+        }
+    },
+    {
+        "name": "createMessageDigest SHA-256 of \"\" (value from Node crypto)",
+        "input": {
+            "text": "",
+            "algorithm": "SHA-256"
+        },
+        "expectedOutput": {
+            "digestBase64": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+        }
+    },
+    {
+        "name": "an unknown algorithm is ISS.0086.9078 (checked on Integration Server 11.1)",
+        "input": {
+            "text": "abc",
+            "algorithm": "NOPE"
+        },
+        "expectedError": "[ISS.0086.9078] Unsupported algorithm specified"
+    },
+    {
+        "name": "an empty algorithm is ISS.0086.9077 (checked on Integration Server 11.1)",
+        "input": {
+            "text": "abc",
+            "algorithm": ""
+        },
+        "expectedError": "[ISS.0086.9077] No algorithm has been specified"
+    },
+    {
+        "name": "SHA3-256 is ISS.0086.9078 here as on the server (checked on Integration Server 11.1)",
+        "input": {
+            "text": "abc",
+            "algorithm": "SHA3-256"
+        },
+        "expectedError": "[ISS.0086.9078]"
+    }
+]

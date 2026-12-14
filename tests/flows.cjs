@@ -14,6 +14,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { run, configureCaches } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
+const { install: installHttpClient } = require('../http-client.cjs');
+
+installHttpClient();
 
 const OUTPUT_DIR = path.join(__dirname, '../output');
 const only = process.argv.slice(2);

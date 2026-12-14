@@ -1539,6 +1539,714 @@ service testStorageLocks (
                 }
             }
         }
+        SEQUENCE {
+            label: "10"
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String lockMode;
+                        String waitLength;
+                    }
+                    mapTarget {
+                        String storeName;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    copy lockMode -> lockMode;
+                    copy waitLength -> waitLength;
+                    set storeName = "locktest";
+                }
+            }
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String lockMode;
+                        String waitLength;
+                    }
+                    mapTarget {
+                        String storeName;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    copy lockMode -> lockMode;
+                    copy waitLength -> waitLength;
+                    set storeName = "locktest";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String target;
+                    }
+                    set target = "locktest";
+                }
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Target;
+                        String Type;
+                        Object Share;
+                        String Holder;
+                        String LockId;
+                        String Target2;
+                        String Type2;
+                        Object Share2;
+                        String Holder2;
+                    }
+                    copy locks[0]/target -> Target;
+                    copy locks[0]/type -> Type;
+                    copy locks[0]/count -> Share;
+                    copy locks[0]/holder -> Holder;
+                    copy locks[0]/id -> LockId;
+                    copy locks[1]/target -> Target2;
+                    copy locks[1]/type -> Type2;
+                    copy locks[1]/count -> Share2;
+                    copy locks[1]/holder -> Holder2;
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed1;
+                    }
+                    copy size -> Listed1;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+            INVOKE pub.storage:unlock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                    }
+                    set storeName = "locktest";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String target;
+                    }
+                    set target = "locktest";
+                }
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Dummy;
+                    }
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed2;
+                    }
+                    copy size -> Listed2;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+        }
+        SEQUENCE {
+            label: "11"
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String lockMode;
+                        String waitLength;
+                    }
+                    mapTarget {
+                        String storeName;
+                        String key;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    copy lockMode -> lockMode;
+                    copy waitLength -> waitLength;
+                    set storeName = "locktest";
+                    set key = "k1";
+                }
+            }
+            MAP {
+                mapSource {
+                    String key;
+                }
+                drop key;
+            }
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String lockMode;
+                        String waitLength;
+                    }
+                    mapTarget {
+                        String storeName;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    copy lockMode -> lockMode;
+                    copy waitLength -> waitLength;
+                    set storeName = "locktest";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Target;
+                        String Type;
+                        Object Share;
+                        String Holder;
+                        String LockId;
+                        String Target2;
+                        String Type2;
+                        Object Share2;
+                        String Holder2;
+                    }
+                    copy locks[0]/target -> Target;
+                    copy locks[0]/type -> Type;
+                    copy locks[0]/count -> Share;
+                    copy locks[0]/holder -> Holder;
+                    copy locks[0]/id -> LockId;
+                    copy locks[1]/target -> Target2;
+                    copy locks[1]/type -> Type2;
+                    copy locks[1]/count -> Share2;
+                    copy locks[1]/holder -> Holder2;
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed1;
+                    }
+                    copy size -> Listed1;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+            INVOKE pub.storage:unlock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                    }
+                    set storeName = "locktest";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Dummy;
+                    }
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed2;
+                    }
+                    copy size -> Listed2;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+        }
+        SEQUENCE {
+            label: "12"
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                        String key;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    set storeName = "locktest";
+                    set key = "k1";
+                    set lockMode = "EXCLUSIVE";
+                    set waitLength = "500";
+                }
+            }
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                        String key;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    set storeName = "locktest";
+                    set key = "k1";
+                    set lockMode = "SHARE";
+                    set waitLength = "500";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Target;
+                        String Type;
+                        Object Share;
+                        String Holder;
+                        String LockId;
+                        String Target2;
+                        String Type2;
+                        Object Share2;
+                        String Holder2;
+                    }
+                    copy locks[0]/target -> Target;
+                    copy locks[0]/type -> Type;
+                    copy locks[0]/count -> Share;
+                    copy locks[0]/holder -> Holder;
+                    copy locks[0]/id -> LockId;
+                    copy locks[1]/target -> Target2;
+                    copy locks[1]/type -> Type2;
+                    copy locks[1]/count -> Share2;
+                    copy locks[1]/holder -> Holder2;
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed1;
+                    }
+                    copy size -> Listed1;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+            INVOKE pub.storage:unlock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                        String key;
+                    }
+                    set storeName = "locktest";
+                    set key = "k1";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Dummy;
+                    }
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed2;
+                    }
+                    copy size -> Listed2;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+        }
+        SEQUENCE {
+            label: "13"
+            INVOKE pub.storage:get {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        String lockMode;
+                    }
+                    mapTarget {
+                        String storeName;
+                        String key;
+                        String lockMode;
+                    }
+                    copy lockMode -> lockMode;
+                    set storeName = "locktest";
+                    set key = "k1";
+                }
+                output {
+                    mapSource {
+                        record value {
+                            String name;
+                        };
+                    }
+                    mapTarget {
+                        String Value;
+                    }
+                    copy value/name -> Value;
+                }
+            }
+            INVOKE pub.storage:lock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                        String key;
+                        String lockMode;
+                        String waitLength;
+                    }
+                    set storeName = "locktest";
+                    set key = "k1";
+                    set lockMode = "EXCLUSIVE";
+                    set waitLength = "500";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Target;
+                        String Type;
+                        Object Share;
+                        String Holder;
+                        String LockId;
+                        String Target2;
+                        String Type2;
+                        Object Share2;
+                        String Holder2;
+                    }
+                    copy locks[0]/target -> Target;
+                    copy locks[0]/type -> Type;
+                    copy locks[0]/count -> Share;
+                    copy locks[0]/holder -> Holder;
+                    copy locks[0]/id -> LockId;
+                    copy locks[1]/target -> Target2;
+                    copy locks[1]/type -> Type2;
+                    copy locks[1]/count -> Share2;
+                    copy locks[1]/holder -> Holder2;
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed1;
+                    }
+                    copy size -> Listed1;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+            INVOKE pub.storage:unlock {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapTarget {
+                        String storeName;
+                        String key;
+                    }
+                    set storeName = "locktest";
+                    set key = "k1";
+                }
+            }
+            INVOKE pub.storage:listLocks {
+                validateInput: false
+                validateOutput: false
+                output {
+                    mapSource {
+                        recordList locks {
+                            String id;
+                            String target;
+                            String holder;
+                            String type;
+                            String count;
+                        };
+                    }
+                    mapTarget {
+                        String Dummy;
+                    }
+                }
+            }
+            INVOKE pub.list:sizeOfList {
+                validateInput: false
+                validateOutput: false
+                input {
+                    mapSource {
+                        recordList locks;
+                    }
+                    mapTarget {
+                        recordList fromList;
+                    }
+                    copy locks -> fromList;
+                }
+                output {
+                    mapSource {
+                        String size;
+                    }
+                    mapTarget {
+                        String Listed2;
+                    }
+                    copy size -> Listed2;
+                }
+            }
+            MAP {
+                mapSource {
+                    recordList locks;
+                    String target;
+                    recordList fromList;
+                    String size;
+                }
+                drop locks;
+                drop target;
+                drop fromList;
+                drop size;
+            }
+        }
     }
     INVOKE pub.storage:deleteStore {
         validateInput: false

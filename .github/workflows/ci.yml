@@ -64,3 +64,5 @@ jobs:
           node tests/cli-test.cjs
           node tests/http-test.cjs
           node tests/flows.cjs
+          node tests/http-client-test.cjs
+          node tests/smtp-client-test.cjs

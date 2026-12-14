@@ -9,7 +9,7 @@ console.log('Testing cli.cjs...');
 
 // 1. services command
 const servicesOut = execSync(`node "${cli}" services`, { encoding: 'utf8' });
-assert.ok(servicesOut.includes('Supported services (212 total'));
+assert.ok(servicesOut.includes('Supported services (216 total'));
 assert.ok(servicesOut.includes('pub.math:addInts'));
 assert.ok(servicesOut.includes('pub.mime:createMimeData'));
 console.log('ok - cli.cjs services');

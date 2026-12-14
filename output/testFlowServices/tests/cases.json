@@ -19,11 +19,11 @@
         }
     },
     {
-        "name": "invokeService runs pub.math:addInts and refuses an unsupported service",
+        "name": "invokeService runs pub.math:addInts and reaches pub.client:http (URL is null)",
         "input": { "case": "4", "num1": "2", "num2": "3" },
         "expectedOutput": {
             "value": "5",
-            "invokeError": "[ISS.0026.9201] Unknown service: pub.client:http"
+            "invokeError": "[ISS.0086.9004] URL is null"
         }
     },
     {

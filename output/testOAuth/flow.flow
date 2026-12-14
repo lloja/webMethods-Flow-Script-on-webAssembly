@@ -1,0 +1,77 @@
+interface Common
+
+service testOAuth (
+    input {
+        String grant_type;
+        String token_endpoint;
+        String client_id;
+        String client_secret;
+        String code;
+        String scope;
+        String redirect_uri;
+        String refresh_token;
+    }
+    output {
+        String access_token;
+        String token_type;
+        String expires_in;
+        String refresh_token;
+        String scope;
+        String error;
+        String error_description;
+        String `Bad Request`;
+        String InvalidURL;
+        String client_secret;
+        String failure;
+    }
+) {
+    TRY {
+        INVOKE pub.client.oauth:getExternalAccessToken {
+            validateInput: false
+            validateOutput: false
+            input {
+                mapSource {
+                    String grant_type;
+                    String token_endpoint;
+                    String client_id;
+                    String client_secret;
+                    String code;
+                    String scope;
+                    String redirect_uri;
+                    String refresh_token;
+                }
+                mapTarget {
+                    String grant_type;
+                    String token_endpoint;
+                    String client_id;
+                    String client_secret;
+                    String code;
+                    String scope;
+                    String redirect_uri;
+                    String refresh_token;
+                }
+                copy grant_type -> grant_type;
+                copy token_endpoint -> token_endpoint;
+                copy client_id -> client_id;
+                copy client_secret -> client_secret;
+                copy code -> code;
+                copy scope -> scope;
+                copy redirect_uri -> redirect_uri;
+                copy refresh_token -> refresh_token;
+            }
+        }
+    }
+    CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String failure;
+                }
+                copy failureMessage -> failure;
+            }
+        }
+    }
+}

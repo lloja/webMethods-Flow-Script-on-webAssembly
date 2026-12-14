@@ -7,7 +7,7 @@
   {
     "name": "case 2: throwExceptionForRetry caught",
     "input": { "case": "2" },
-    "expectedOutput": { "Caught": "yes", "FailureMessage": "boom", "FailureName": "ServiceException", "AfterTry": "reached" }
+    "expectedOutput": { "Caught": "yes", "FailureMessage": "boom", "FailureName": "com.wm.app.b2b.server.ISRuntimeException", "AfterTry": "reached" }
   },
   {
     "name": "case 3: throwExceptionForRetry uncaught",

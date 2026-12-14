@@ -1,0 +1,57 @@
+interface Sandbox
+service mainService (
+    input {
+        String content;
+    }
+    output {
+        String samecontent;
+    }
+)
+properties {
+    favorite: false;
+    deprecated: false;
+    visible: private;
+    reuse: private;
+    pipelineDebug: None;
+    enableAuditing: never;
+    logOn: Error only;
+    includePipeline: never;
+    circuitBreakerEnabled: false;
+    failureEvent: Exception only;
+    timeoutPeriod: 60;
+    cancelThreadOnTimeout: false;
+    failureThreshold: 5;
+    failurePeriod: 60;
+    circuitOpenAction: Throw exception;
+    circuitResetPeriod: 300;
+    concurrencyEnabled: false;
+    maxConcurrentRequests: 20;
+    validateInput: false;
+    validateOutput: false;
+}
+{
+    INVOKE Sandpit:subService {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String content;
+            }
+            mapTarget {
+                String in;
+            }
+            copy `/content` --> `/in`;
+        }
+        output {
+            mapSource {
+                String out;
+            }
+            mapTarget {
+                String samecontent;
+            }
+            copy `/out` --> `/samecontent`;
+            drop `/out`;
+            drop `/content`;
+        }
+    }
+}

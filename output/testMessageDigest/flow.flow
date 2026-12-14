@@ -1,0 +1,75 @@
+interface Common
+
+service testMessageDigest (
+    input {
+        String text;
+        String algorithm;
+    }
+    output {
+        String digestBase64;
+    }
+) {
+    INVOKE pub.string:stringToBytes {
+        input {
+            mapSource {
+                String text;
+            }
+            mapTarget {
+                String string;
+            }
+            copy text -> string;
+        }
+        output {
+            mapSource {
+                Object bytes;
+            }
+            mapTarget {
+                Object textBytes;
+            }
+            copy bytes -> textBytes;
+        }
+    }
+    INVOKE pub.security.util:createMessageDigest {
+        input {
+            mapSource {
+                String algorithm;
+                Object textBytes;
+            }
+            mapTarget {
+                String algorithm;
+                Object input;
+            }
+            copy algorithm -> algorithm;
+            copy textBytes -> input;
+        }
+        output {
+            mapSource {
+                Object output;
+            }
+            mapTarget {
+                Object digestBytes;
+            }
+            copy output -> digestBytes;
+        }
+    }
+    INVOKE pub.string:base64Encode {
+        input {
+            mapSource {
+                Object digestBytes;
+            }
+            mapTarget {
+                Object bytes;
+            }
+            copy digestBytes -> bytes;
+        }
+        output {
+            mapSource {
+                String value;
+            }
+            mapTarget {
+                String digestBase64;
+            }
+            copy value -> digestBase64;
+        }
+    }
+}

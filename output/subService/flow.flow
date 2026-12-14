@@ -1,0 +1,66 @@
+interface Sandpit
+service subService (
+    input {
+        String in;
+    }
+    output {
+        String out;
+    }
+)
+properties {
+    favorite: false;
+    deprecated: false;
+    visible: private;
+    reuse: private;
+    pipelineDebug: None;
+    enableAuditing: never;
+    logOn: Error only;
+    includePipeline: never;
+    circuitBreakerEnabled: false;
+    failureEvent: Exception only;
+    timeoutPeriod: 60;
+    cancelThreadOnTimeout: false;
+    failureThreshold: 5;
+    failurePeriod: 60;
+    circuitOpenAction: Throw exception;
+    circuitResetPeriod: 300;
+    concurrencyEnabled: false;
+    maxConcurrentRequests: 20;
+    validateInput: false;
+    validateOutput: false;
+}
+{
+    INVOKE pub.string:stringToBytes {
+        validateInput: false
+        validateOutput: false
+        input {
+            mapSource {
+                String in;
+            }
+            mapTarget {
+                String string;
+            }
+            copy `/in` --> `/string`;
+        }
+    }
+    INVOKE pub.string:base64Encode {
+        validateInput: false
+        validateOutput: false
+        output {
+            drop `/string`;
+            drop `/in`;
+            drop `/bytes`;
+            drop `/out`;
+        }
+    }
+    MAP {
+        mapSource {
+            String value;
+        }
+        mapTarget {
+            String out;
+        }
+        copy `/value` --> `/out`;
+        drop `/value`;
+    }
+}

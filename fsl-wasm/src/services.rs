@@ -221,6 +221,10 @@ pub const SUPPORTED: &[&str] = &[
     "pub.compress:decompressData",
     "pub.security:generateHashValue",
     "pub.security:generateSalt",
+    "pub.security.util:createMessageDigest",
+    "pub.client:http",
+    "pub.client:smtp",
+    "pub.client.oauth:getExternalAccessToken",
 ];
 
 pub(crate) type Res = Result<(), FlowError>;
@@ -816,7 +820,14 @@ fn dispatch(
                     json!({ "name": e.name, "message": e.message }),
                 )?;
                 out(p, "failureMessage", e.message.clone())?;
-                out(p, "failureName", e.name.clone())?;
+                // the server names the Java class
+                let class = match e.name.as_str() {
+                    n @ ("ServiceException" | "ISRuntimeException") => {
+                        format!("com.wm.app.b2b.server.{n}")
+                    }
+                    n => n.to_string(),
+                };
+                out(p, "failureName", class)?;
             }
             Ok(())
         }
@@ -1124,6 +1135,50 @@ fn dispatch(
             out(p, "status", "success".to_string())
         }
 
+        // Probed on Integration Server 11.1 over REST (2026-12-11), which cannot send a byte[]:
+        // an empty `algorithm` is ISS.0086.9077, `NOPE` and `SHA3-*` are ISS.0086.9078, no input is
+        // ISS.0086.9383 and a String or JSON list as `input` is ISS.0086.9075. A byte[] and the
+        // names the server accepts beyond the documented five were not probed. `inputAsStream` is
+        // refused.
+        "pub.security.util:createMessageDigest" => {
+            let name = match p.get("algorithm") {
+                Some(Value::String(s)) if !s.is_empty() => s.clone(),
+                _ => {
+                    return Err(FlowError::service(
+                        "[ISS.0086.9077] No algorithm has been specified",
+                    ))
+                }
+            };
+            let algorithm = match hash::lookup(&name) {
+                hash::Lookup::Known(a) if !matches!(a, hash::Algorithm::Sha3(_)) => a,
+                _ => {
+                    return Err(FlowError::service(
+                        "[ISS.0086.9078] Unsupported algorithm specified",
+                    ))
+                }
+            };
+            if !matches!(p.get("inputAsStream"), None | Some(Value::Null)) {
+                return Err(FlowError::service(
+                    "inputAsStream is not supported by this runtime",
+                ));
+            }
+            let data = match p.get("input") {
+                None | Some(Value::Null) => {
+                    return Err(FlowError::service(
+                        "[ISS.0086.9383] Input must be a byte array or an inputstream.",
+                    ))
+                }
+                Some(v @ Value::Array(_)) => textutil::value_to_bytes(v)?,
+                Some(_) => {
+                    return Err(FlowError::service("[ISS.0086.9075] Input not a byte array"))
+                }
+            };
+            set(
+                p,
+                "output",
+                textutil::bytes_to_value(&hash::digest(algorithm, &data)),
+            )
+        }
         // ----- pub.date, pub.hashtable, pub.document, pub.storage: own modules -------------
         n if n.starts_with("pub.date:") => datetime::call(n, p),
         n if n.starts_with("pub.hashtable:") || n.starts_with("pub.document:") => {
@@ -1135,6 +1190,9 @@ fn dispatch(
         n if n.starts_with("pub.mime:") => crate::mime::call(n, p),
         n if n.starts_with("pub.cache") => crate::cache::call(n, p),
         n if n.starts_with("pub.compress:") => crate::compress::call(n, p),
+        "pub.client:smtp" => crate::smtp::call(name, p),
+        n if n.starts_with("pub.client:") => crate::http::call(n, p),
+        n if n.starts_with("pub.client.oauth:") => crate::oauth::call(n, p),
 
         other => Err(FlowError::service(format!("{other} has no implementation"))),
     }
@@ -1550,7 +1608,14 @@ mod tests {
     #[test]
     fn unknown_service_is_none() {
         let mut logs = Vec::new();
-        assert!(call("pub.client:http", &mut json!({}), None, &mut logs).is_none());
+        assert!(call("pub.client:soapHTTP", &mut json!({}), None, &mut logs).is_none());
+        assert!(call(
+            "pub.client.oauth:getRefreshToken",
+            &mut json!({}),
+            None,
+            &mut logs
+        )
+        .is_none());
     }
 
     #[test]
@@ -1948,7 +2013,10 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(pipe["failureMessage"], "boom");
-        assert_eq!(pipe["failureName"], "ServiceException");
+        assert_eq!(
+            pipe["failureName"],
+            "com.wm.app.b2b.server.ServiceException"
+        );
         call("pub.flow:getLastError", &mut pipe, Some(&err), &mut logs)
             .unwrap()
             .unwrap();
@@ -2408,5 +2476,34 @@ mod tests {
         let r = run("pub.security:generateSalt", json!({})).unwrap();
         assert_eq!(r["saltValue"].as_array().unwrap().len(), 16);
         assert_eq!(r["status"], "success");
+    }
+
+    #[test]
+    fn create_message_digest_returns_the_digest_bytes() {
+        let digest = |input: Value| run("pub.security.util:createMessageDigest", input);
+        let r = digest(json!({"algorithm": "SHA-256", "input": [97, 98, 99]})).unwrap();
+        let hex: String = r["output"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| format!("{:02x}", b.as_i64().unwrap()))
+            .collect();
+        assert_eq!(
+            hex,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // Error texts and order from the server (see the comment at the service).
+        let message = |input: Value| digest(input).unwrap_err().to_string();
+        assert!(message(json!({"input": [97]})).contains("[ISS.0086.9077]"));
+        assert!(message(json!({"algorithm": "", "input": [97]})).contains("[ISS.0086.9077]"));
+        assert!(message(json!({"algorithm": "NOPE", "input": [97]})).contains("[ISS.0086.9078]"));
+        assert!(message(json!({"algorithm": "SHA-256"})).contains("[ISS.0086.9383]"));
+        assert!(
+            message(json!({"algorithm": "SHA-256", "input": "abc"})).contains("[ISS.0086.9075]")
+        );
+        assert!(
+            message(json!({"algorithm": "SHA-256", "inputAsStream": {"stream": 1}}))
+                .contains("not supported")
+        );
     }
 }

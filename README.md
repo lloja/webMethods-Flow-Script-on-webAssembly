@@ -5,7 +5,7 @@ Server.
 
 `fsl-wasm` is an interpreter for a subset of FSL, written in Rust and compiled to WebAssembly. It
 reads `.flow` source text at run time and executes it against a JSON pipeline, so one `.wasm` file
-(about 1,100 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
+(about 1,200 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
 publishes flows as REST endpoints, and a browser playground.
 
 > **Status.** This is an independent project and an interpreter, not a webMethods product. Behaviour
@@ -35,8 +35,8 @@ publishes flows as REST endpoints, and a browser playground.
 | Area | Coverage |
 |---|---|
 | Steps | `MAP`, `MAPFOREACH`, `INVOKE`, `TRANSFORM`, `SEQUENCE`, `BRANCH`, `IF` / `ELSEIF` / `ELSE`, `SWITCH` / `CASE`, `LOOP`, `REPEAT`, `WHILE`, `DO` / `UNTIL`, `TRY` / `CATCH` / `FINALLY`, `EXIT`, `BREAK`, `CONTINUE` |
-| Services | 212 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25) |
-| Not supported | Adapters, HTTP, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
+| Services | 216 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken` and `pub.client:smtp` (3, Node only, see below) |
+| Not supported | Adapters, the other `pub.client` services, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
 | Optional | Regular expressions for `useRegex` (`./build.ps1 -Regex`; larger module) |
 
 A flow that calls anything outside this list fails with
@@ -109,6 +109,41 @@ node server.cjs        # PORT env variable, default 3000
 | `GET /openapi.json` | OpenAPI document built from the flow signatures |
 | `GET /health` | Status and list of endpoints |
 
+### HTTP client (`pub.client:http`)
+
+`pub.client:http` is the one service that leaves the process. It needs a host: in Node,
+[`http-client.cjs`](http-client.cjs) is the host and is enabled by default (disable with
+`FSL_HTTP_CLIENT=0` or `cli.cjs --no-http`). The browser playground has no host and fails with
+`pub.client:http is not available: this host has no HTTP client`. Behaviour (default
+headers, `auth`, redirects, the `401` and `501`-`599` exceptions, `loadAs`, Java-style network error
+text) follows an Integration Server 11.1 that was probed; the rules are in the header comment of
+[`fsl-wasm/src/http.rs`](fsl-wasm/src/http.rs) and in `supported-subset.md`.
+
+- **It blocks.** Each request is made in a child Node process that the caller waits for, so the
+  server answers nothing else until the call returns (default timeout 60 s). Use it for tests and
+  small tools, not for a busy service.
+- **Security.** A flow that can call `pub.client:http` can make your machine request any URL,
+  including `localhost` and internal addresses. Enable it only for flows you trust. Connection, TLS
+  and proxy parameters are ignored.
+
+`pub.client.oauth:getExternalAccessToken` sends its token request through the same host, so the same
+rules apply. It supports the `authorization_code` and `refresh_token` grants, the only two the
+Integration Server 11.1 that was probed accepts (`client_credentials` gives `Grant Type cannot be
+null`). Other `pub.client` services, such as `pub.client:soapHTTP`, are refused.
+
+### SMTP client (`pub.client:smtp`)
+
+`pub.client:smtp` sends one plain-text mail and has its own host, [`smtp-client.cjs`](smtp-client.cjs).
+It is enabled by default in Node (disable with `FSL_SMTP_CLIENT=0` or `cli.cjs --no-smtp`), so **a flow
+can send real mail through any SMTP server the machine can reach**; disable it when you run flows you do
+not trust. Without the host (the browser playground) the service fails with
+`pub.client:smtp is not available`. The message format (headers, `7bit` or `base64` body, folded
+address lists, RFC 2047 subjects) and the error texts follow an Integration Server 11.1 that was
+probed against a local Mailpit; the rules are in the header comment of
+[`fsl-wasm/src/smtp.rs`](fsl-wasm/src/smtp.rs). It speaks plain SMTP: `auth`, `secure` (TLS),
+`attachments` and `mimeStream` are refused. It blocks like the HTTP client (each send runs in a child
+process; 60 s per step).
+
 A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the built `pkg/`; run
 `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
 
@@ -122,6 +157,8 @@ A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the b
 | [`playground/`](playground/) | The browser page with interactive flow editor and step tracer |
 | [`cli.cjs`](cli.cjs) | Standalone command-line flow runner and checker |
 | [`server.cjs`](server.cjs) | HTTP wrapper around the WebAssembly module |
+| [`http-client.cjs`](http-client.cjs) | Node host for `pub.client:http` (enabled by default in Node) |
+| [`smtp-client.cjs`](smtp-client.cjs) | Node host for `pub.client:smtp` (enabled by default in Node) |
 | [`tests/`](tests/) | Node test scripts for the HTTP server and for the flows in `output/` |
 
 ## Tests
@@ -136,6 +173,8 @@ cd ..
 node tests/cli-test.cjs      # tests the standalone CLI runner
 node tests/http-test.cjs     # checks against server.cjs (port 3333)
 node tests/flows.cjs         # cases of output/<ServiceName>/tests/cases.json
+node tests/http-client-test.cjs   # pub.client:http against a local echo server
+node tests/smtp-client-test.cjs   # pub.client:smtp against a fake SMTP server
 ```
 
 Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`. A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the formatter, clippy and the tests above that do not need the code-generation skill.
@@ -150,14 +189,15 @@ webMethods flow services are often called easy to build and hard to move. FSL on
 settle that, but this project gives some numbers and a way to ask the question.
 
 **The catalog.** The service catalog bundled with the code generator lists 735 built-in services in
-96 packages. This runtime implements 212 of them (29%). Those 212 are the ones that work on data
+96 packages. This runtime implements 216 of them (29%). Those 213 are the ones that work on data
 inside one process: strings, maths, dates, lists, documents, JSON, XML, MIME, flow control, hashing,
-and in-memory storage and caches. The other 523 depend on the server: events (44), SOAP handlers and utilities
+and in-memory storage and caches; the other three are `pub.client:http`,
+`pub.client.oauth:getExternalAccessToken` and `pub.client:smtp`, which need a Node host. The other 519 depend on the server: events (44), SOAP handlers and utilities
 (65), triggers, the scheduler, JMS, FTP, SFTP, LDAP, packages, the vault, and so on. Rounded, about
 three quarters of the catalog is server-bound and one quarter is portable, so "80/20" is a fair
 first description of the catalog by count. A few of the remaining services, such as the rest of
 `pub.security` (encryption, signing), could be ported with host libraries. Here they are left out to
-keep the module small. Of `pub.security`, only `generateHashValue` and `generateSalt` are implemented (MD2, MD5, SHA-1, SHA-2
+keep the module small. Of `pub.security`, only `generateHashValue`, `generateSalt` and `pub.security.util:createMessageDigest` are implemented (MD2, MD5, SHA-1, SHA-2
 family, SHA-3, with salt).
 
 **The services people write.** This part is a hypothesis, not a measurement. Most calls in a typical
@@ -215,5 +255,7 @@ need only a few replacements, and how many are bound to the platform.
 - [`fsl-wasm/README.md`](fsl-wasm/README.md): API, build options, trace mode, server routes, layout of the crate.
 - [`fsl-wasm/docs/supported-subset.md`](fsl-wasm/docs/supported-subset.md): the supported subset, its sources and assumptions.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
-- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 212 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
+- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 216 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.
+ws with Rust (stable, MSVC) and Node.js v24.
+s v24.

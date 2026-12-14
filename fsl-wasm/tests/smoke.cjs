@@ -18,7 +18,7 @@ function test(name, fn) {
 
 test('lists the supported services', () => {
   const names = supportedServices();
-  assert.equal(names.length, 212);
+  assert.equal(names.length, 216);
   assert.ok(names.includes('pub.math:addInts'));
   assert.ok(names.includes('pub.math:addObjects'));
   assert.ok(names.includes('pub.math:roundNumber'));
@@ -40,7 +40,14 @@ test('lists the supported services', () => {
   assert.ok(names.includes('pub.flow:setActivityLog'));
   assert.ok(names.includes('pub.flow:setHTTPResponse'));
   assert.ok(names.includes('pub.flow:setResponseHeaders'));
+  assert.ok(names.includes('pub.client:http'));
   assert.ok(!names.includes('pub.cache:search'));
+});
+
+test('pub.client:http needs a host and checks its input first', () => {
+  const f = (url) => `service h (input { String url; }) { INVOKE pub.client:http { input { copy url -> url; set method = "get"; } } }`;
+  assert.throws(() => run(f(''), '{"url":"ftp://x"}'), /ISS\.0086\.9005/);
+  assert.throws(() => run(f(''), '{"url":"http://localhost:1/"}'), /pub\.client:http is not available/);
 });
 
 test('pub.cache keeps its contents between runs and needs declared caches', () => {

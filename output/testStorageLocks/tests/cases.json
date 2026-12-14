@@ -38,17 +38,13 @@
             "name": "Ada"
         },
         "expectedOutput": {
-            "Listed1": "2",
-            "Listed2": "1",
+            "Listed1": "1",
+            "Listed2": "0",
             "Target": "locktest_k1",
             "Type": "EXCLUSIVE",
             "Holder": "_DataStore_00000000000000000000000000000001:1",
             "LockId": "_DataStore_00000000000000000000000000000001:100000001",
-            "Target2": "locktest_k1",
-            "Type2": "EXCLUSIVE",
-            "Holder2": "_DataStore_00000000000000000000000000000001:1",
-            "Share": 1,
-            "Share2": 1
+            "Share": 1
         }
     },
     {
@@ -88,8 +84,8 @@
             "Type2": "SHARE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
             "Released": 4,
-            "Share": 1,
-            "Share2": 1
+            "Share": 2,
+            "Share2": 2
         }
     },
     {
@@ -145,6 +141,71 @@
             "Target2": "locktest_k1",
             "Type2": "EXCLUSIVE",
             "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Share": 1,
+            "Share2": 1
+        }
+    },
+    {
+        "name": "lock the whole store twice (one lock)",
+        "input": {
+            "case": "10",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "1",
+            "Listed2": "0",
+            "Target": "locktest",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Share": 1
+        }
+    },
+    {
+        "name": "lock an entry, then the store (the store lock is upgraded)",
+        "input": {
+            "case": "11",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "1",
+            "Target": "locktest",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000002",
+            "Target2": "locktest_k1",
+            "Type2": "EXCLUSIVE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Share": 1,
+            "Share2": 1
+        }
+    },
+    {
+        "name": "lock an entry EXCLUSIVE, then SHARE (fails)",
+        "input": {
+            "case": "12",
+            "name": "Ada"
+        },
+        "expectedError": "java.lang.IllegalStateException: Cannot aquire the lock."
+    },
+    {
+        "name": "get, then lock the entry EXCLUSIVE (upgrade)",
+        "input": {
+            "case": "13",
+            "name": "Ada"
+        },
+        "expectedOutput": {
+            "Listed1": "2",
+            "Listed2": "0",
+            "Target": "locktest_k1",
+            "Type": "EXCLUSIVE",
+            "Holder": "_DataStore_00000000000000000000000000000001:1",
+            "LockId": "_DataStore_00000000000000000000000000000001:100000001",
+            "Target2": "locktest",
+            "Type2": "SHARE",
+            "Holder2": "_DataStore_00000000000000000000000000000001:1",
+            "Value": "Ada",
             "Share": 1,
             "Share2": 1
         }

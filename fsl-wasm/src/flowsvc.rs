@@ -202,7 +202,7 @@ fn get_retry_count(p: &mut Value) -> Res {
 /// when enclosed in TRY/CATCH, it is caught as a service failure.
 fn throw_exception_for_retry(p: &mut Value) -> Res {
     let msg = s(p, "message");
-    Err(FlowError::service(msg))
+    Err(FlowError::new("ISRuntimeException", msg))
 }
 
 /// Returns the caller identity. In this runtime, returns Administrator.
@@ -457,12 +457,12 @@ mod tests {
         assert!(err.message.contains("itself"));
         let err = run(
             "pub.flow:invokeService",
-            &mut json!({"ifcname": "pub.client", "svcname": "http"}),
+            &mut json!({"ifcname": "pub.client", "svcname": "soapHTTP"}),
         )
         .unwrap_err();
         assert_eq!(
             err.message,
-            "[ISS.0026.9201] Unknown service: pub.client:http"
+            "[ISS.0026.9201] Unknown service: pub.client:soapHTTP"
         );
     }
 

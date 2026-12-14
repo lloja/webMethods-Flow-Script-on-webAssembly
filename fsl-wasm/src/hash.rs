@@ -51,7 +51,15 @@ pub fn lookup(name: &str) -> Lookup {
 
 /// The digest of `data` as lower-case hexadecimal text.
 pub fn hex_digest(algorithm: Algorithm, data: &[u8]) -> String {
-    let bytes = match algorithm {
+    digest(algorithm, data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The digest of `data` as bytes.
+pub fn digest(algorithm: Algorithm, data: &[u8]) -> Vec<u8> {
+    match algorithm {
         Algorithm::Md2 => md2(data).to_vec(),
         Algorithm::Md5 => md5(data).to_vec(),
         Algorithm::Sha1 => sha1(data).to_vec(),
@@ -62,8 +70,7 @@ pub fn hex_digest(algorithm: Algorithm, data: &[u8]) -> String {
         Algorithm::Sha512t224 => sha512_family(data, &sha512_t_init("SHA-512/224"))[..28].to_vec(),
         Algorithm::Sha512t256 => sha512_family(data, &sha512_t_init("SHA-512/256"))[..32].to_vec(),
         Algorithm::Sha3(bits) => sha3(data, bits / 8),
-    };
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
 }
 
 /// Merkle-Damgard padding: `0x80`, zeros, then the bit length in `len_bytes` bytes.

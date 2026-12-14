@@ -236,6 +236,33 @@ fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// Tokens of one segment of a backtick path: `locks[0]` gives name, `[`, `0`, `]`; an index
+/// that is `$name` gives a special variable. Anything else stays one identifier.
+fn backtick_segment(seg: &str) -> Vec<Tok> {
+    if let Some((name, rest)) = seg.split_once('[') {
+        if let Some(idx) = rest.strip_suffix(']') {
+            let idx_tok = if !idx.is_empty() && idx.chars().all(|c| c.is_ascii_digit()) {
+                Some(Tok::Int(idx.to_string()))
+            } else {
+                idx.strip_prefix('$')
+                    .filter(|n| {
+                        n.chars().next().is_some_and(is_ident_start) && n.chars().all(is_ident_char)
+                    })
+                    .map(|_| Tok::Special(idx.to_string()))
+            };
+            if let (false, Some(idx_tok)) = (name.is_empty(), idx_tok) {
+                return vec![
+                    Tok::Ident(name.to_string()),
+                    Tok::LBrack,
+                    idx_tok,
+                    Tok::RBrack,
+                ];
+            }
+        }
+    }
+    vec![Tok::Ident(seg.to_string())]
+}
+
 pub fn lex(src: &str) -> Result<Vec<Token>, FlowError> {
     let mut lx = Lexer {
         src,
@@ -275,24 +302,22 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FlowError> {
                 }
             }
             // `/body/bytes` in backticks is a whole path as one token; split it into segments.
-            let segs: Vec<&str> = s.split('/').filter(|p| !p.is_empty()).collect();
-            match segs.split_last() {
-                Some((last, init)) if s.starts_with('/') => {
-                    for seg in init {
-                        out.push(Token {
-                            tok: Tok::Ident((*seg).to_string()),
-                            line,
-                            col,
-                        });
-                        out.push(Token {
-                            tok: Tok::Slash,
-                            line,
-                            col,
-                        });
+            // A segment such as `locks[0]` or `rows[$iterationCount]` becomes name, `[`, index, `]`.
+            if s.starts_with('/') && s.split('/').any(|p| !p.is_empty()) {
+                let mut toks: Vec<Tok> = Vec::new();
+                for seg in s.split('/').filter(|p| !p.is_empty()) {
+                    if !toks.is_empty() {
+                        toks.push(Tok::Slash);
                     }
-                    Tok::Ident((*last).to_string())
+                    toks.extend(backtick_segment(seg));
                 }
-                _ => Tok::Ident(s),
+                let last = toks.pop().expect("path has a segment");
+                for tok in toks {
+                    out.push(Token { tok, line, col });
+                }
+                last
+            } else {
+                Tok::Ident(s)
             }
         } else if c == '$' {
             lx.bump();
@@ -406,6 +431,32 @@ mod tests {
         );
         // A backtick name without a leading slash stays one identifier.
         assert_eq!(toks("`a/b`"), vec![Tok::Ident("a/b".into()), Tok::Eof]);
+    }
+
+    #[test]
+    fn lexes_indexed_backtick_paths() {
+        assert_eq!(
+            toks("`/locks[0]/id`"),
+            vec![
+                Tok::Ident("locks".into()),
+                Tok::LBrack,
+                Tok::Int("0".into()),
+                Tok::RBrack,
+                Tok::Slash,
+                Tok::Ident("id".into()),
+                Tok::Eof
+            ]
+        );
+        assert_eq!(
+            toks("`/rows[$iterationCount]`"),
+            vec![
+                Tok::Ident("rows".into()),
+                Tok::LBrack,
+                Tok::Special("$iterationCount".into()),
+                Tok::RBrack,
+                Tok::Eof
+            ]
+        );
     }
 
     #[test]

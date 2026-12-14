@@ -4,8 +4,16 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { run, check, supportedServices, configureCaches } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
+const { install: installHttpClient } = require('./http-client.cjs');
+const { install: installSmtpClient } = require('./smtp-client.cjs');
 
 const PORT = process.env.PORT || 3000;
+
+// pub.client:http is enabled by default in Node (disable with FSL_HTTP_CLIENT=0).
+// A request blocks the whole server until the answer arrives (see http-client.cjs).
+const HTTP_CLIENT = installHttpClient();
+// pub.client:smtp is enabled by default in Node (disable with FSL_SMTP_CLIENT=0): a flow can send mail.
+installSmtpClient();
 const OUTPUT_DIR = path.join(__dirname, 'output');
 
 // pub.cache needs cache managers and caches declared by the host: caches.json next to this file,
@@ -365,6 +373,7 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`FSL WebAssembly HTTP Server listening at http://localhost:${PORT}`);
+    if (HTTP_CLIENT) console.log('pub.client:http is enabled');
   });
 }
 

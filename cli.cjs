@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Standalone CLI runner for webMethods Flow Script on WebAssembly.
 // Usage:
-//   node cli.cjs run <flow.flow> [input.json | '{"key":"val"}'] [--trace] [--caches <caches.json>]
+//   node cli.cjs run <flow.flow> [input.json | '{"key":"val"}'] [--trace] [--http] [--smtp] [--caches <caches.json>]
 //   node cli.cjs check <flow.flow>
 //   node cli.cjs services
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { install: installHttpClient } = require('./http-client.cjs');
+const { install: installSmtpClient } = require('./smtp-client.cjs');
 
 let wasm;
 try {
@@ -32,6 +34,8 @@ Options:
   --trace             Enable step-by-step execution trace
   --raw               Print raw unformatted JSON output
   --caches <file>     Load cache configurations (defaults to ./caches.json if present)
+  --no-http           Disallow pub.client:http (or set FSL_HTTP_CLIENT=0)
+  --no-smtp           Disallow pub.client:smtp, which sends real mail (or set FSL_SMTP_CLIENT=0)
 
 Examples:
   node cli.cjs run output/priceOrder/flow.flow '{"prices":["10","20"]}'
@@ -135,15 +139,28 @@ function main() {
     let trace = false;
     let raw = false;
     let customCaches = null;
+    let enableHttp = process.env.FSL_HTTP_CLIENT !== '0';
+    let enableSmtp = process.env.FSL_SMTP_CLIENT !== '0';
 
     for (let i = 2; i < args.length; i++) {
       if (args[i] === '--trace') trace = true;
       else if (args[i] === '--raw') raw = true;
+      else if (args[i] === '--http') enableHttp = true;
+      else if (args[i] === '--no-http') enableHttp = false;
+      else if (args[i] === '--smtp') enableSmtp = true;
+      else if (args[i] === '--no-smtp') enableSmtp = false;
       else if (args[i] === '--caches' && i + 1 < args.length) {
         customCaches = args[++i];
       } else if (!inputArg && !args[i].startsWith('--')) {
         inputArg = args[i];
       }
+    }
+
+    if (enableHttp) {
+      installHttpClient(true);
+    }
+    if (enableSmtp) {
+      installSmtpClient(true);
     }
 
     try {

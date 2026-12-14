@@ -611,9 +611,12 @@ impl Runtime {
         result
     }
 
+    /// `maxIteration`: a negative number (the Designer writes `-1`) means no limit.
     fn max_iter(&mut self, e: Option<&Expr>) -> Result<Option<u64>, FlowError> {
         Ok(match e {
-            Some(e) => as_number(&self.eval(e)?).map(|n| n.max(0.0) as u64),
+            Some(e) => as_number(&self.eval(e)?)
+                .filter(|n| *n >= 0.0)
+                .map(|n| n as u64),
             None => None,
         })
     }

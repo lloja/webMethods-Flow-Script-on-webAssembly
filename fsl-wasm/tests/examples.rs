@@ -200,6 +200,36 @@ fn while_loop() {
     let out = ok("FlowSteps/WHILE/whileLoopDouble.flow", json!({"X": "3"}));
     assert_eq!(text(&out["Y"]), "6");
 }
+#[test]
+fn negative_max_iteration_means_no_limit() {
+    // The Designer writes `maxIteration: -1` on WHILE and DO.
+    let src = r#"
+        service count (input { String go; } output { String n; }) {
+            MAP { set n = "0"; }
+            WHILE (n != "3") {
+                maxIteration: -1
+                INVOKE pub.math:addInts {
+                    input {
+                        mapSource { String n; }
+                        mapTarget { String num1; String num2; }
+                        copy n -> num1;
+                        set num2 = "1";
+                    }
+                    output {
+                        mapSource { String value; }
+                        mapTarget { String n; }
+                        copy `value` -> n;
+                    }
+                }
+            }
+        }
+    "#;
+    let out = run_flow(src, json!({"go": "1"})).unwrap().output;
+    assert_eq!(text(&out["n"]), "3");
+    let capped = src.replace("maxIteration: -1", "maxIteration: 2");
+    let out = run_flow(&capped, json!({"go": "1"})).unwrap().output;
+    assert_eq!(text(&out["n"]), "2");
+}
 
 #[test]
 fn break_leaves_the_loop() {
@@ -502,6 +532,38 @@ fn backtick_paths_and_the_long_arrow_copy_nested_fields() {
     let out = run_flow(src, json!({"body": {"id": "7"}})).unwrap().output;
     assert_eq!(text(&out["got"]), "7");
     assert_eq!(text(&out["idx"]), "7");
+}
+#[test]
+fn backtick_paths_accept_array_indexes() {
+    // The Designer exports `/locks[0]/target`; it used to be read as one field named `locks[0]`.
+    let src = r#"
+        service idx (
+            input { record rows[] { String n; }; String slots[]; }
+            output { String first; String second; String seen; record out[] { String n; }; }
+        ) {
+            MAP {
+                copy `/rows[0]/n` --> `/first`;
+                copy `/rows[1]/n` --> `/second`;
+                copy `/rows[1]/n` --> `/out[2]/n`;
+                set seen = "";
+            }
+            LOOP {
+                inputArray: "/slots"
+                MAP { copy `/rows[$iterationCount]/n` --> `/last`; set (variable) seen = "%seen%%last%"; }
+            }
+            MAP { drop `/rows[0]`; drop `/last`; }
+        }
+    "#;
+    let out = run_flow(
+        src,
+        json!({"rows": [{"n": "a"}, {"n": "b"}], "slots": ["_", "_"]}),
+    )
+    .unwrap()
+    .output;
+    assert_eq!(text(&out["first"]), "a");
+    assert_eq!(text(&out["second"]), "b");
+    assert_eq!(text(&out["seen"]), "ab");
+    assert_eq!(out["out"][2]["n"], json!("b"));
 }
 
 // ----- MAPFOREACH ----------------------------------------------------------------------------
@@ -1030,8 +1092,39 @@ fn step_limit_cannot_be_caught() {
 
 #[test]
 fn unsupported_service_is_an_error() {
-    let err = run_flow("service s { INVOKE pub.client:http { } }", json!({})).unwrap_err();
+    let err = run_flow("service s { INVOKE pub.client:soapHTTP { } }", json!({})).unwrap_err();
     assert!(err.message.contains("not supported"), "{err}");
+}
+
+#[test]
+fn http_client_runs_through_the_host_hook() {
+    fsl_wasm::host::set_http_hook(Some(Box::new(|req| {
+        let req: serde_json::Value = serde_json::from_str(req).unwrap();
+        assert_eq!(req["method"], "GET");
+        assert_eq!(req["url"], "http://example.test/x");
+        Ok(json!({
+            "status": 200,
+            "statusMessage": "OK",
+            "headers": [["Content-Type", "text/plain"]],
+            "body": "aGk=",
+        })
+        .to_string())
+    })));
+    let src = r#"service s (input { String u; } output { String text; String code; }) {
+        INVOKE pub.client:http {
+            input { set method = "get"; copy u -> url; }
+        }
+        INVOKE pub.string:bytesToString {
+            input { copy body/bytes -> bytes; }
+            output { copy string -> text; }
+        }
+        MAP { copy header/status -> code; }
+    }"#;
+    let r = run_flow(src, json!({"u": "http://example.test/x"}));
+    fsl_wasm::host::set_http_hook(None);
+    let out = r.unwrap().output;
+    assert_eq!(out["text"], "hi");
+    assert_eq!(out["code"], "200");
 }
 
 #[test]

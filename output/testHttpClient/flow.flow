@@ -1,0 +1,155 @@
+interface Common
+
+service testHttpClient (
+    input {
+        String url;
+        String method;
+        String bodyText;
+        String argA;
+        String argB;
+        String xTest;
+        String authType;
+        String userName;
+        String password;
+        String token;
+        String loadAs;
+        String followRedirect;
+        String timeout;
+        String throwOn401;
+        String compression;
+    }
+    output {
+        String status;
+        String statusMessage;
+        String encodedURL;
+        String responseText;
+        String responseContentType;
+        String error;
+    }
+) {
+    TRY {
+        INVOKE pub.client:http {
+            validateInput: false
+            validateOutput: false
+            input {
+                mapSource {
+                    String url;
+                    String method;
+                    String bodyText;
+                    String argA;
+                    String argB;
+                    String xTest;
+                    String authType;
+                    String userName;
+                    String password;
+                    String token;
+                    String loadAs;
+                    String followRedirect;
+                    String timeout;
+                    String throwOn401;
+                    String compression;
+                }
+                mapTarget {
+                    String url;
+                    String method;
+                    String loadAs;
+                    String followRedirect;
+                    String timeout;
+                    String throwExceptionOnHttp401;
+                    String compressionEnabled;
+                    record data {
+                        String string;
+                        record args {
+                            String a;
+                            String b;
+                        };
+                    };
+                    record headers {
+                        String `X-Test`;
+                    };
+                    record auth {
+                        String `type`;
+                        String user;
+                        String pass;
+                        String token;
+                    };
+                }
+                copy url -> url;
+                copy method -> method;
+                copy bodyText -> data/string;
+                copy argA -> data/args/a;
+                copy argB -> data/args/b;
+                copy xTest -> headers/`X-Test`;
+                copy authType -> auth/`type`;
+                copy userName -> auth/user;
+                copy password -> auth/pass;
+                copy token -> auth/token;
+                copy loadAs -> loadAs;
+                copy followRedirect -> followRedirect;
+                copy timeout -> timeout;
+                copy throwOn401 -> throwExceptionOnHttp401;
+                copy compression -> compressionEnabled;
+            }
+            output {
+                mapSource {
+                    String encodedURL;
+                    record header {
+                        record lines {
+                            String `Content-Type`;
+                        };
+                        String status;
+                        String statusMessage;
+                    };
+                    record body {
+                        Object bytes;
+                    };
+                }
+                mapTarget {
+                    String encodedURL;
+                    String status;
+                    String statusMessage;
+                    String responseContentType;
+                    Object responseBytes;
+                }
+                copy encodedURL -> encodedURL;
+                copy header/status -> status;
+                copy header/statusMessage -> statusMessage;
+                copy header/lines/`Content-Type` -> responseContentType;
+                copy body/bytes -> responseBytes;
+            }
+        }
+        INVOKE pub.string:bytesToString {
+            input {
+                mapSource {
+                    Object responseBytes;
+                }
+                mapTarget {
+                    Object bytes;
+                }
+                copy responseBytes -> bytes;
+            }
+            output {
+                mapSource {
+                    String string;
+                }
+                mapTarget {
+                    String responseText;
+                }
+                copy string -> responseText;
+            }
+        }
+    }
+    CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String error;
+                }
+                copy failureMessage -> error;
+            }
+        }
+    }
+}

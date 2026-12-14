@@ -28,9 +28,17 @@
 //! `<store>_<key>`, and it also adds a `SHARE` lock on the store unless the holder already has an
 //! `EXCLUSIVE` lock on it. Unlocking an entry removes the entry lock and one such `SHARE` lock.
 //! Nothing ever waits.
-//! Not checked on the server (one thread, one flow): that `put` releases the entry locks of the
-//! thread (the documentation says so; it is what this module does), the `count` of a repeated lock,
-//! the id format, `unlock` of a store that also has entry locks.
+//! Checked on 2026-12-11 (version 3 of that flow, cases 1 to 9 with and without `SHARE`): a second
+//! `lock` of an entry already locked adds nothing; `listLocks` lists `EXCLUSIVE` before `SHARE`,
+//! then by target; `count` of a `SHARE` lock is the number of `SHARE` locks on its target (so two
+//! entry locks give two records on the store, each with `count` 2); the `id` is the holder followed
+//! by a UUID (here a counter).
+//! Checked on 2026-12-14 (cases 10 to 13): a target the holder has already locked (store or entry)
+//! keeps one lock; the same type changes nothing, `EXCLUSIVE` over `SHARE` turns the lock into
+//! `EXCLUSIVE` (the store `SHARE` lock of an entry stays), `SHARE` over `EXCLUSIVE` fails with
+//! `java.lang.IllegalStateException: Cannot aquire the lock.`.
+//! Not checked on the server (one thread, one flow): `unlock` of a store that also has entry locks;
+//! locks of other threads (nothing ever waits here).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -96,8 +104,27 @@ impl StorageState {
         Ok(())
     }
 
+    /// The holder already has `target` locked: the same type changes nothing, `EXCLUSIVE` over
+    /// `SHARE` upgrades the lock, `SHARE` over `EXCLUSIVE` fails. `None` when it is not locked.
+    fn relock(&mut self, target: &str, lock_type: &'static str) -> Option<Res> {
+        let held = self.locks.iter_mut().find(|l| l.target == target)?;
+        Some(match (held.lock_type, lock_type) {
+            (EXCLUSIVE, SHARE) => Err(FlowError::service(
+                "java.lang.IllegalStateException: Cannot aquire the lock.",
+            )),
+            (SHARE, EXCLUSIVE) => {
+                held.lock_type = EXCLUSIVE;
+                Ok(())
+            }
+            _ => Ok(()),
+        })
+    }
+
     /// Locks an entry, and the store with a `SHARE` lock unless the holder owns it exclusively.
     fn lock_entry(&mut self, store: &str, key: &str, lock_type: &'static str) -> Res {
+        if let Some(done) = self.relock(&format!("{store}_{key}"), lock_type) {
+            return done;
+        }
         let owns_store = self
             .locks
             .iter()
@@ -371,7 +398,10 @@ fn lock(p: &mut Value) -> Res {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         if key.is_empty() {
-            st.add_lock(store_name, lock_type)
+            match st.relock(&store_name, lock_type) {
+                Some(done) => done,
+                None => st.add_lock(store_name, lock_type),
+            }
         } else {
             st.lock_entry(&store_name, &key, lock_type)
         }
@@ -399,22 +429,36 @@ fn list_locks(p: &mut Value) -> Res {
 
     STATE.with(|cell| {
         let st = cell.borrow();
-        let locks: Vec<Value> = st
+        let mut found: Vec<&Lock> = st
             .locks
             .iter()
             .filter(|l| {
                 (holder_filter.is_empty() || l.holder == holder_filter)
                     && (target_filter.is_empty() || l.target == target_filter)
             })
+            .collect();
+        // the server lists EXCLUSIVE before SHARE, then by target
+        found.sort_by(|a, b| (a.lock_type, &a.target).cmp(&(b.lock_type, &b.target)));
+        let locks: Vec<Value> = found
+            .into_iter()
             .map(|l| {
                 let time = datetime::format(l.time, 0, "EEE MMM dd HH:mm:ss 'GMT' yyyy")
                     .unwrap_or_default();
+                // every SHARE lock on a target reports how many SHARE locks it has
+                let count = if l.lock_type == SHARE {
+                    st.locks
+                        .iter()
+                        .filter(|o| o.target == l.target && o.lock_type == SHARE)
+                        .count()
+                } else {
+                    1
+                };
                 json!({
                     "id": l.id,
                     "target": l.target,
                     "holder": l.holder,
                     "type": l.lock_type,
-                    "count": 1,
+                    "count": count,
                     "time": time,
                 })
             })
@@ -682,9 +726,10 @@ mod tests {
         call("pub.storage:get", &mut p).unwrap();
         let all = locks_of(None);
         assert_eq!(all.len(), 2);
-        assert_eq!(all[0]["target"], "s_a");
+        // same type: the store comes before the entry
+        assert_eq!(all[0]["target"], "s");
         assert_eq!(all[0]["type"], "SHARE");
-        assert_eq!(all[1]["target"], "s");
+        assert_eq!(all[1]["target"], "s_a");
         assert_eq!(all[1]["type"], "SHARE");
         assert_eq!(all[0]["count"], json!(1));
         let time = all[0]["time"].as_str().unwrap();
@@ -755,6 +800,65 @@ mod tests {
     }
 
     #[test]
+    fn repeated_entry_lock_and_share_counts() {
+        reset_all();
+
+        // a second lock of the same entry adds nothing (server, 2026-12-11)
+        for _ in 0..2 {
+            let mut p = json!({ "storeName": "s", "key": "k1", "lockMode": "SHARE" });
+            call("pub.storage:lock", &mut p).unwrap();
+        }
+        assert_eq!(locks_of(Some("s_k1")).len(), 1);
+        assert_eq!(locks_of(None).len(), 2);
+
+        // a second entry gives a second SHARE lock on the store: two records, each with count 2
+        let mut p = json!({ "storeName": "s", "key": "k2", "lockMode": "SHARE" });
+        call("pub.storage:lock", &mut p).unwrap();
+        let on_store = locks_of(Some("s"));
+        assert_eq!(on_store.len(), 2);
+        assert!(on_store.iter().all(|l| l["count"] == json!(2)));
+        assert_eq!(locks_of(Some("s_k2"))[0]["count"], json!(1));
+    }
+
+    #[test]
+    fn relock_upgrades_or_fails() {
+        reset_all();
+        let lock = |key: &str, mode: &str| {
+            let mut p = json!({ "storeName": "s", "key": key, "lockMode": mode });
+            call("pub.storage:lock", &mut p)
+        };
+
+        // a store locked twice keeps one lock (server, 2026-12-14)
+        for _ in 0..2 {
+            let mut p = json!({ "storeName": "s" });
+            call("pub.storage:lock", &mut p).unwrap();
+        }
+        assert_eq!(locks_of(None).len(), 1);
+
+        // SHARE over EXCLUSIVE fails; the lock stays EXCLUSIVE
+        lock("k1", "EXCLUSIVE").unwrap();
+        let err = lock("k1", "SHARE").unwrap_err().to_string();
+        assert!(err.contains("Cannot aquire the lock."), "{err}");
+        assert_eq!(locks_of(Some("s_k1"))[0]["type"], "EXCLUSIVE");
+
+        // EXCLUSIVE over SHARE upgrades; the store keeps its SHARE lock
+        reset_all();
+        lock("k1", "SHARE").unwrap();
+        lock("k1", "EXCLUSIVE").unwrap();
+        assert_eq!(locks_of(Some("s_k1"))[0]["type"], "EXCLUSIVE");
+        assert_eq!(locks_of(Some("s"))[0]["type"], "SHARE");
+        assert_eq!(locks_of(None).len(), 2);
+
+        // an entry lock leaves a SHARE lock on the store; locking the store upgrades it
+        reset_all();
+        lock("k1", "EXCLUSIVE").unwrap();
+        let mut p = json!({ "storeName": "s" });
+        call("pub.storage:lock", &mut p).unwrap();
+        assert_eq!(locks_of(None).len(), 2);
+        assert_eq!(locks_of(Some("s"))[0]["type"], "EXCLUSIVE");
+    }
+
+    #[test]
     fn lock_mode_values_and_error() {
         reset_all();
 
@@ -764,6 +868,7 @@ mod tests {
             ("share", "SHARE"),
             ("Read", "SHARE"),
         ] {
+            reset_all();
             let mut p = json!({ "storeName": "s", "lockMode": mode });
             call("pub.storage:lock", &mut p).unwrap();
             assert_eq!(locks_of(None).last().unwrap()["type"], expected, "{mode}");
