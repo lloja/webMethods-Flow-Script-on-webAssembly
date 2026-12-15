@@ -224,6 +224,28 @@ pub const SUPPORTED: &[&str] = &[
     "pub.security.util:createMessageDigest",
     "pub.client:http",
     "pub.client:smtp",
+    "pub.client:ftp",
+    "pub.client.ftp:append",
+    "pub.client.ftp:cd",
+    "pub.client.ftp:cdls",
+    "pub.client.ftp:delete",
+    "pub.client.ftp:dir",
+    "pub.client.ftp:get",
+    "pub.client.ftp:login",
+    "pub.client.ftp:logout",
+    "pub.client.ftp:ls",
+    "pub.client.ftp:mdelete",
+    "pub.client.ftp:put",
+    "pub.client.ftp:quote",
+    "pub.client.ftp:rename",
+    "pub.client.ftp:sessioninfo",
+    "pub.client.ldap:add",
+    "pub.client.ldap:bind",
+    "pub.client.ldap:compare",
+    "pub.client.ldap:delete",
+    "pub.client.ldap:modify",
+    "pub.client.ldap:rename",
+    "pub.client.ldap:search",
     "pub.client.oauth:getExternalAccessToken",
 ];
 
@@ -825,6 +847,7 @@ fn dispatch(
                     n @ ("ServiceException" | "ISRuntimeException") => {
                         format!("com.wm.app.b2b.server.{n}")
                     }
+                    "ftpCException" => "com.wm.net.ftpCException".to_string(),
                     n => n.to_string(),
                 };
                 out(p, "failureName", class)?;
@@ -1191,6 +1214,9 @@ fn dispatch(
         n if n.starts_with("pub.cache") => crate::cache::call(n, p),
         n if n.starts_with("pub.compress:") => crate::compress::call(n, p),
         "pub.client:smtp" => crate::smtp::call(name, p),
+        "pub.client:ftp" => crate::ftp::call(name, p),
+        n if n.starts_with("pub.client.ftp:") => crate::ftp::call(n, p),
+        n if n.starts_with("pub.client.ldap:") => crate::ldap::call(n, p),
         n if n.starts_with("pub.client:") => crate::http::call(n, p),
         n if n.starts_with("pub.client.oauth:") => crate::oauth::call(n, p),
 

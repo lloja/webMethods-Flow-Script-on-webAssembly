@@ -5,7 +5,7 @@ Server.
 
 `fsl-wasm` is an interpreter for a subset of FSL, written in Rust and compiled to WebAssembly. It
 reads `.flow` source text at run time and executes it against a JSON pipeline, so one `.wasm` file
-(about 1,200 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
+(about 1,300 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
 publishes flows as REST endpoints, and a browser playground.
 
 > **Status.** This is an independent project and an interpreter, not a webMethods product. Behaviour
@@ -35,7 +35,7 @@ publishes flows as REST endpoints, and a browser playground.
 | Area | Coverage |
 |---|---|
 | Steps | `MAP`, `MAPFOREACH`, `INVOKE`, `TRANSFORM`, `SEQUENCE`, `BRANCH`, `IF` / `ELSEIF` / `ELSE`, `SWITCH` / `CASE`, `LOOP`, `REPEAT`, `WHILE`, `DO` / `UNTIL`, `TRY` / `CATCH` / `FINALLY`, `EXIT`, `BREAK`, `CONTINUE` |
-| Services | 216 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken` and `pub.client:smtp` (3, Node only, see below) |
+| Services | 238 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp` (14) and `pub.client.ldap` (7) (25, Node only, see below) |
 | Not supported | Adapters, the other `pub.client` services, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
 | Optional | Regular expressions for `useRegex` (`./build.ps1 -Regex`; larger module) |
 
@@ -144,6 +144,37 @@ probed against a local Mailpit; the rules are in the header comment of
 `attachments` and `mimeStream` are refused. It blocks like the HTTP client (each send runs in a child
 process; 60 s per step).
 
+### FTP client (`pub.client:ftp`, `pub.client.ftp:*`)
+
+The 15 FTP services (`pub.client:ftp`, and `login`, `logout`, `cd`, `cdls`, `ls`, `dir`, `get`, `put`,
+`append`, `delete`, `mdelete`, `rename`, `quote`, `sessioninfo` of `pub.client.ftp`) have their own host,
+[`ftp-client.cjs`](ftp-client.cjs). A login keeps its control connection open between flow steps, so the
+host runs in a worker thread ([`sync-bridge.cjs`](sync-bridge.cjs)) that the caller waits for, and the
+`sessionkey` from `login` is the handle. It is enabled by default in Node (disable with `FSL_FTP_CLIENT=0` or
+`cli.cjs --no-ftp`), so **a flow can reach any FTP server the machine can reach**; without the host (the
+browser playground) the services fail. As on Integration Server, a data connection is active (`PORT`) when
+`transfertype` is absent or `active`, and passive (`PASV`) for any other value, so set `transfertype` to
+`passive` for a server behind NAT or a relay. `mget`, `mput` and the two `*CompletedNotification` document
+types are not provided. The behaviour (check order, error texts, command sequence, ASCII line-ending rule,
+logs) was probed against a real Integration Server 11.1 with a differential harness on 2026-12-15, running the same calls against both and using
+`tests/ftp-fake-server.cjs` as the FTP server. Known differences: a repeated `login` always reuses the
+one session (Integration Server alternates between two sessions per host, port and user), a one-shot
+`pub.client:ftp` leaves other sessions alone, and a `get` of a very large file does not return a
+`contentstream`. Tests: `tests/ftp-client-test.cjs` (17 checks, starts the fake server itself). See the
+header of [`fsl-wasm/src/ftp.rs`](fsl-wasm/src/ftp.rs).
+
+### LDAP client (`pub.client.ldap:*`)
+
+`bind`, `search`, `add`, `modify`, `delete`, `rename` and `compare` have their own host,
+[`ldap-client.cjs`](ldap-client.cjs), which speaks LDAP v3 (own BER code, no dependencies; `ldap://` and
+`ldaps://`) in the same worker as the FTP host. The connection is a handle in `connectionHandle`; a service
+without a handle connects, runs and closes, as Integration Server does. It is enabled by default in Node
+(disable with `FSL_LDAP_CLIENT=0` or `cli.cjs --no-ldap`); `registerNotification` and `cancelNotification`
+are refused. The checks and error texts (JNDI style) follow an Integration Server 11.1 that was probed; the
+rules are in the header comment of [`fsl-wasm/src/ldap.rs`](fsl-wasm/src/ldap.rs). `tests/ldap-client-test.cjs`
+(7 checks) runs the protocol part only when an LDAP server answers on `127.0.0.1:1389` (the `osixia/openldap`
+container described in the test); otherwise it prints `skipped`.
+
 A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the built `pkg/`; run
 `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
 
@@ -159,6 +190,8 @@ A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the b
 | [`server.cjs`](server.cjs) | HTTP wrapper around the WebAssembly module |
 | [`http-client.cjs`](http-client.cjs) | Node host for `pub.client:http` (enabled by default in Node) |
 | [`smtp-client.cjs`](smtp-client.cjs) | Node host for `pub.client:smtp` (enabled by default in Node) |
+| [`ftp-client.cjs`](ftp-client.cjs), [`ldap-client.cjs`](ldap-client.cjs) | Node hosts for `pub.client:ftp` / `pub.client.ftp:*` and `pub.client.ldap:*` (enabled by default in Node) |
+| [`sync-bridge.cjs`](sync-bridge.cjs) | Worker thread that keeps the FTP and LDAP connections open between flow steps |
 | [`tests/`](tests/) | Node test scripts for the HTTP server and for the flows in `output/` |
 
 ## Tests
@@ -175,6 +208,9 @@ node tests/http-test.cjs     # checks against server.cjs (port 3333)
 node tests/flows.cjs         # cases of output/<ServiceName>/tests/cases.json
 node tests/http-client-test.cjs   # pub.client:http against a local echo server
 node tests/smtp-client-test.cjs   # pub.client:smtp against a fake SMTP server
+node tests/sync-bridge-test.cjs   # the worker bridge
+node tests/ftp-client-test.cjs    # 17 checks; starts tests/ftp-fake-server.cjs itself
+node tests/ldap-client-test.cjs   # protocol part needs an LDAP server on 127.0.0.1:1389, else skipped
 ```
 
 Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`. A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the formatter, clippy and the tests above that do not need the code-generation skill.
@@ -189,11 +225,11 @@ webMethods flow services are often called easy to build and hard to move. FSL on
 settle that, but this project gives some numbers and a way to ask the question.
 
 **The catalog.** The service catalog bundled with the code generator lists 735 built-in services in
-96 packages. This runtime implements 216 of them (29%). Those 213 are the ones that work on data
+96 packages. This runtime implements 238 of them (32%). Those 213 are the ones that work on data
 inside one process: strings, maths, dates, lists, documents, JSON, XML, MIME, flow control, hashing,
-and in-memory storage and caches; the other three are `pub.client:http`,
-`pub.client.oauth:getExternalAccessToken` and `pub.client:smtp`, which need a Node host. The other 519 depend on the server: events (44), SOAP handlers and utilities
-(65), triggers, the scheduler, JMS, FTP, SFTP, LDAP, packages, the vault, and so on. Rounded, about
+and in-memory storage and caches; the other 25 are `pub.client:http`,
+`pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp` and the `pub.client.ftp` (14) and `pub.client.ldap` (7) services, which need a Node host. The other 497 depend on the server: events (44), SOAP handlers and utilities
+(65), triggers, the scheduler, JMS, SFTP, packages, the vault, and so on. Rounded, about
 three quarters of the catalog is server-bound and one quarter is portable, so "80/20" is a fair
 first description of the catalog by count. A few of the remaining services, such as the rest of
 `pub.security` (encryption, signing), could be ported with host libraries. Here they are left out to
@@ -255,7 +291,7 @@ need only a few replacements, and how many are bound to the platform.
 - [`fsl-wasm/README.md`](fsl-wasm/README.md): API, build options, trace mode, server routes, layout of the crate.
 - [`fsl-wasm/docs/supported-subset.md`](fsl-wasm/docs/supported-subset.md): the supported subset, its sources and assumptions.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
-- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 216 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
+- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 238 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.
 ws with Rust (stable, MSVC) and Node.js v24.
 s v24.

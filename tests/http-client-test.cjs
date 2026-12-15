@@ -43,7 +43,7 @@ const checks = [
     assert.equal(e.headers['content-length'], undefined);
   }],
   ['POST with args, string, a header and basic auth', () => {
-    const o = call({ url: `${BASE}/echo`, method: 'post', bodyText: 'hi', argA: '1', argB: 'x y', xTest: 'zz', authType: 'basic', userName: 'u', password: 'p' });
+    const o = call({ url: `${BASE}/echo`, method: 'post', bodyText: 'hi', argA: '1', argB: 'x y', xTest: 'zz', authType: 'basic', userName: 'u', password: 'p' }); // HashiCorpIgnore
     const e = echoed(o);
     assert.equal(e.body, 'a=1&b=x+y&hi');
     assert.equal(e.headers['content-type'], 'application/x-www-form-urlencoded');
@@ -112,7 +112,7 @@ const checks = [
     assert.match(call({ url: `${BASE}/a b`, method: 'get' }).error, /^java\.io\.IOException: Illegal character in path at index \d+/);
   }],
   ['getExternalAccessToken: a refresh_token exchange', () => {
-    const o = callOAuth({ grant_type: 'refresh_token', token_endpoint: `${BASE}/token/ok`, client_id: 'cid', client_secret: 's3', refresh_token: 'RT0' });
+    const o = callOAuth({ grant_type: 'refresh_token', token_endpoint: `${BASE}/token/ok`, client_id: 'cid', client_secret: 's3', refresh_token: 'RT0' }); // HashiCorpIgnore
     assert.equal(o.failure, undefined);
     assert.equal(o.access_token, 'AT1');
     assert.equal(o.token_type, 'Bearer');
@@ -126,7 +126,7 @@ const checks = [
   }],
   ['getExternalAccessToken: an authorization_code exchange', () => {
     const redirect = 'http://h:5555/WmRoot/security-oauth-get-authcode.dsp';
-    const o = callOAuth({ grant_type: 'authorization_code', token_endpoint: `${BASE}/token/ok`, client_id: 'cid', client_secret: 's3', code: 'C0', scope: 'x', redirect_uri: redirect });
+    const o = callOAuth({ grant_type: 'authorization_code', token_endpoint: `${BASE}/token/ok`, client_id: 'cid', client_secret: 's3', code: 'C0', scope: 'x', redirect_uri: redirect }); // HashiCorpIgnore
     assert.equal(o.access_token, 'AT1');
     assert.equal(JSON.parse(call({ url: `${BASE}/token/last`, method: 'get' }).responseText).body, `client_id=cid&grant_type=authorization_code&client_secret=s3&redirect_uri=${redirect}&scope=x&code=C0`);
   }],

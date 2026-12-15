@@ -18,7 +18,7 @@ function test(name, fn) {
 
 test('lists the supported services', () => {
   const names = supportedServices();
-  assert.equal(names.length, 216);
+  assert.equal(names.length, 238);
   assert.ok(names.includes('pub.math:addInts'));
   assert.ok(names.includes('pub.math:addObjects'));
   assert.ok(names.includes('pub.math:roundNumber'));

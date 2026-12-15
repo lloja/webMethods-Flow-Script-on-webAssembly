@@ -9,6 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { install: installHttpClient } = require('./http-client.cjs');
 const { install: installSmtpClient } = require('./smtp-client.cjs');
+const { install: installFtpClient } = require('./ftp-client.cjs');
+const { install: installLdapClient } = require('./ldap-client.cjs');
 
 let wasm;
 try {
@@ -36,6 +38,8 @@ Options:
   --caches <file>     Load cache configurations (defaults to ./caches.json if present)
   --no-http           Disallow pub.client:http (or set FSL_HTTP_CLIENT=0)
   --no-smtp           Disallow pub.client:smtp, which sends real mail (or set FSL_SMTP_CLIENT=0)
+  --no-ftp            Disallow pub.client:ftp and pub.client.ftp:* (or set FSL_FTP_CLIENT=0)
+  --no-ldap           Disallow pub.client.ldap:* (or set FSL_LDAP_CLIENT=0)
 
 Examples:
   node cli.cjs run output/priceOrder/flow.flow '{"prices":["10","20"]}'
@@ -141,12 +145,18 @@ function main() {
     let customCaches = null;
     let enableHttp = process.env.FSL_HTTP_CLIENT !== '0';
     let enableSmtp = process.env.FSL_SMTP_CLIENT !== '0';
+    let enableFtp = process.env.FSL_FTP_CLIENT !== '0';
+    let enableLdap = process.env.FSL_LDAP_CLIENT !== '0';
 
     for (let i = 2; i < args.length; i++) {
       if (args[i] === '--trace') trace = true;
       else if (args[i] === '--raw') raw = true;
       else if (args[i] === '--http') enableHttp = true;
       else if (args[i] === '--no-http') enableHttp = false;
+      else if (args[i] === '--ftp') enableFtp = true;
+      else if (args[i] === '--no-ftp') enableFtp = false;
+      else if (args[i] === '--ldap') enableLdap = true;
+      else if (args[i] === '--no-ldap') enableLdap = false;
       else if (args[i] === '--smtp') enableSmtp = true;
       else if (args[i] === '--no-smtp') enableSmtp = false;
       else if (args[i] === '--caches' && i + 1 < args.length) {
@@ -161,6 +171,12 @@ function main() {
     }
     if (enableSmtp) {
       installSmtpClient(true);
+    }
+    if (enableFtp) {
+      installFtpClient(true);
+    }
+    if (enableLdap) {
+      installLdapClient(true);
     }
 
     try {

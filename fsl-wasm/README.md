@@ -27,7 +27,7 @@ rustup target add wasm32-unknown-unknown
 ./build.ps1
 ```
 
-`build.ps1` produces two packages from one `.wasm` build (about 1,200 KB each; `./build.ps1 -Regex`
+`build.ps1` produces two packages from one `.wasm` build (about 1,300 KB each; `./build.ps1 -Regex`
 adds the regex engine for `useRegex` and makes the module larger):
 
 | Folder | Format | Use |
@@ -60,7 +60,7 @@ const result = JSON.parse(run(flow, JSON.stringify({ name: 'Ada' })));
 |---|---|---|
 | `run(source, inputJson, optionsJson?)` | JSON string `{ "output": {...}, "logs": [...] }`, plus `"response"` when a flow called the `pub.flow` response services (see below) and `"trace"` when asked | `Error` with text `Name: message`, such as `ServiceException: / by zero` or `ParseError: ... (line 3, column 5)` |
 | `check(source)` | JSON string `{ "name": "...", "outputs": [...] }` | `ParseError` |
-| `supportedServices()` | array of service names (216) | never |
+| `supportedServices()` | array of service names (238) | never |
 | `hasRegex()` | `true` when built with `-Regex`, so `useRegex` works | never |
 
 `output` holds only the fields declared in the service's `output { }` signature. If the flow
@@ -88,7 +88,7 @@ for `RunResult::trace`.
 ## Test
 
 ```powershell
-cargo test --lib        # 252 unit tests
+cargo test --lib        # 261 unit tests
 cargo test --test examples  # 56 integration tests
 ./build.ps1             # then:
 node tests/smoke.cjs    # 21 checks against the compiled .wasm (run from fsl-wasm/)
@@ -97,6 +97,9 @@ node tests/http-test.cjs  # 8 checks against server.cjs (run from the repo root)
 node tests/flows.cjs      # cases of output/<ServiceName>/tests/cases.json (run from the repo root)
 node tests/http-client-test.cjs  # 15 checks of pub.client:http and the OAuth service against a local echo server (repo root)
 node tests/smtp-client-test.cjs  # 10 checks of pub.client:smtp against a fake SMTP server (repo root)
+node tests/sync-bridge-test.cjs  # 4 checks of the worker bridge (repo root)
+node tests/ftp-client-test.cjs   # 17 checks of the FTP services; starts tests/ftp-fake-server.cjs itself (repo root)
+node tests/ldap-client-test.cjs  # 7 checks of the LDAP services; the protocol part needs an LDAP server on 127.0.0.1:1389 (repo root)
 ```
 
 The integration tests in `tests/examples.rs` run the example flows from the `flow` skill. Three
@@ -120,7 +123,7 @@ an input box, an interactive step tracer, HTTP response viewer, and `Run` (Ctrl+
 The page is `playground/index.html`; the smoke test runs every sample in it, so
 a sample that stops working fails `node tests/smoke.cjs`.
 
-A standalone CLI runner is available via `cli.cjs` (`--no-http` or `FSL_HTTP_CLIENT=0` disables `pub.client:http`; `--no-smtp` or `FSL_SMTP_CLIENT=0` disables `pub.client:smtp`):
+A standalone CLI runner is available via `cli.cjs` (`--no-http` or `FSL_HTTP_CLIENT=0` disables `pub.client:http`; `--no-smtp` or `FSL_SMTP_CLIENT=0` disables `pub.client:smtp`; `--no-ftp` / `FSL_FTP_CLIENT=0` and `--no-ldap` / `FSL_LDAP_CLIENT=0` disable the FTP and LDAP services):
 `node cli.cjs run <flow.flow> [input.json] [--trace]`, `node cli.cjs check <flow.flow>`, and `node cli.cjs services`.
 
 ## Server
@@ -141,10 +144,12 @@ folder is read on every request, so a new flow needs no restart.
 `pub.client:http` is enabled by default in Node via `http-client.cjs` (disable with `FSL_HTTP_CLIENT=0`
 or `cli.cjs --no-http`). Each request runs in a child Node process, so the server waits while a call runs
 and a flow can reach any URL the machine can. The browser has no such host. Rules and unverified
-points: header comment of `src/http.rs` and `docs/supported-subset.md`. The module is about 1,200 KB.
+points: header comment of `src/http.rs` and `docs/supported-subset.md`. The module is about 1,300 KB.
 
 `pub.client:smtp` has its own host, `smtp-client.cjs`, which is enabled by default (disable with
 `FSL_SMTP_CLIENT=0` or `cli.cjs --no-smtp`); a flow can send real mail. Rules: header comment of `src/smtp.rs` and `docs/supported-subset.md`.
+
+The FTP services (`src/ftp.rs`, host `ftp-client.cjs`) and the LDAP services (`src/ldap.rs`, host `ldap-client.cjs`) keep connections open between flow steps, so their hosts run in a worker thread behind `sync-bridge.cjs` and the caller blocks while a step runs. Both are enabled by default in Node (disable with `FSL_FTP_CLIENT=0` / `cli.cjs --no-ftp` and `FSL_LDAP_CLIENT=0` / `cli.cjs --no-ldap`). Rules: header comments of `src/ftp.rs` and `src/ldap.rs`, and `docs/supported-subset.md`.
 
 A `Dockerfile` (Node 22 Alpine) copies the server, playground, `output/` and the built `pkg/`;
 run `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
@@ -162,7 +167,7 @@ run here.
 | `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | Hand-written lexer and recursive-descent parser for the subset |
 | `src/interp.rs` | Tree-walking interpreter: steps, loops, `TRY`, `EXIT`, expressions |
 | `src/pipeline.rs`, `src/value.rs` | JSON pipeline paths, `%token%` substitution, number and text conversion |
-| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/cache.rs`, `src/flowsvc.rs`, `src/httpresp.rs`, `src/xmldata.rs`, `src/mime.rs`, `src/hash.rs`, `src/http.rs`, `src/oauth.rs`, `src/smtp.rs`, `src/host.rs` | The `pub.*` services (216) and their helpers; `http.rs` is `pub.client:http`, `oauth.rs` is `pub.client.oauth:getExternalAccessToken` and `smtp.rs` is `pub.client:smtp`; all three ask the host (`host.rs`) to do the network work |
+| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/cache.rs`, `src/flowsvc.rs`, `src/httpresp.rs`, `src/xmldata.rs`, `src/mime.rs`, `src/hash.rs`, `src/http.rs`, `src/oauth.rs`, `src/smtp.rs`, `src/ftp.rs`, `src/ldap.rs`, `src/host.rs` | The `pub.*` services (238) and their helpers; `http.rs` is `pub.client:http`, `oauth.rs` is `pub.client.oauth:getExternalAccessToken` and `smtp.rs` is `pub.client:smtp`, `ftp.rs` is `pub.client:ftp` and `pub.client.ftp:*`, `ldap.rs` is `pub.client.ldap:*`; all of them ask the host (`host.rs`) to do the network work |
 | `src/regex.rs` | Optional regex engine, compiled in only with the `regex` feature |
 | `src/lib.rs` | Rust API and the `wasm-bindgen` exports |
 | `docs/supported-subset.md` | What is supported, why, and which behaviours are assumptions |

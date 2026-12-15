@@ -1,0 +1,158 @@
+service testLdap (
+    input {
+        String url;
+        String principal;
+        String credentials;
+        String baseDn;
+        String entryDn;
+        String renamedDn;
+    }
+    output {
+        String compareYes;
+        String compareNo;
+        Object afterModify;
+        Object afterRename;
+        Object subtree;
+    }
+) {
+    INVOKE pub.client.ldap:bind {
+        input {
+            copy url -> url;
+            copy principal -> principal;
+            copy credentials -> credentials;
+            set close = "false";
+        }
+    }
+
+    INVOKE pub.client.ldap:delete {
+        input {
+            copy entryDn -> dn;
+            set close = "false";
+        }
+    }
+
+    INVOKE pub.client.ldap:delete {
+        input {
+            copy renamedDn -> dn;
+            set close = "false";
+        }
+    }
+
+    MAP {
+        mapTarget {
+            record attrsData {
+                String objectClass;
+                String cn;
+                String sn;
+                String mail;
+            }
+        }
+        set attrsData/objectClass = "inetOrgPerson";
+        set attrsData/cn = "fsltest";
+        set attrsData/sn = "Test";
+        set attrsData/mail = "old@x.org";
+    }
+
+    INVOKE pub.client.ldap:add {
+        input {
+            copy entryDn -> dn;
+            set close = "false";
+        }
+    }
+
+    INVOKE pub.client.ldap:compare {
+        input {
+            copy entryDn -> dn;
+            set attrName = "sn";
+            set attrValue = "test";
+            set close = "false";
+        }
+        output {
+            copy result -> compareYes;
+        }
+    }
+
+    INVOKE pub.client.ldap:compare {
+        input {
+            copy entryDn -> dn;
+            set attrName = "sn";
+            set attrValue = "nope";
+            set close = "false";
+        }
+        output {
+            copy result -> compareNo;
+        }
+    }
+
+    MAP {
+        mapTarget {
+            recordList attrs {
+                String name;
+                String mod;
+                String[] values;
+            }
+        }
+        set attrs[0]/name = "mail";
+        set attrs[0]/mod = "replace";
+        set attrs[0]/values[0] = "new@x.org";
+    }
+
+    INVOKE pub.client.ldap:modify {
+        input {
+            copy entryDn -> dn;
+            set close = "false";
+        }
+    }
+
+    INVOKE pub.client.ldap:search {
+        input {
+            copy entryDn -> dn;
+            set scope = "object";
+            set filter = "(objectClass=inetOrgPerson)";
+            set close = "false";
+        }
+        output {
+            copy results -> afterModify;
+        }
+    }
+
+    INVOKE pub.client.ldap:rename {
+        input {
+            copy entryDn -> dn;
+            copy renamedDn -> newDn;
+            set close = "false";
+        }
+    }
+
+    INVOKE pub.client.ldap:search {
+        input {
+            copy renamedDn -> dn;
+            set scope = "object";
+            set filter = "(&(cn=fslrenamed)(mail=new*))";
+            set close = "false";
+        }
+        output {
+            copy results -> afterRename;
+        }
+    }
+
+    INVOKE pub.client.ldap:search {
+        input {
+            copy baseDn -> dn;
+            set scope = "subtree";
+            set filter = "(cn=fsl*)";
+            set returnAttributes[0] = "cn";
+            set close = "false";
+        }
+        output {
+            copy results -> subtree;
+        }
+    }
+
+    INVOKE pub.client.ldap:delete {
+        input {
+            copy renamedDn -> dn;
+            set close = "true";
+        }
+    }
+}

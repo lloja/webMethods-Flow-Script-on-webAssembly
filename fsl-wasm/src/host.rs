@@ -52,6 +52,38 @@ mod imp {
         })
     }
 
+    #[wasm_bindgen]
+    extern "C" {
+        /// Set by the host that allows `pub.client:ftp` and `pub.client.ftp:*`; it must catch its
+        /// own failures and answer with a JSON error. Calling it when not defined throws `TypeError`.
+        #[wasm_bindgen(js_namespace = globalThis, js_name = __fslFtpRequest, catch)]
+        fn js_ftp(request: &str) -> Result<String, JsValue>;
+    }
+
+    /// Asks the host for something FTP needs (see `ftp.rs` for the JSON formats).
+    pub fn ftp_request(request: &str) -> Result<String, String> {
+        js_ftp(request).map_err(|e| {
+            e.as_string()
+                .unwrap_or_else(|| "this host has no FTP client".to_string())
+        })
+    }
+
+    #[wasm_bindgen]
+    extern "C" {
+        /// Set by the host that allows `pub.client.ldap:*`; it must catch its own failures and
+        /// answer with a JSON error. Calling it when not defined throws a `TypeError`.
+        #[wasm_bindgen(js_namespace = globalThis, js_name = __fslLdapRequest, catch)]
+        fn js_ldap(request: &str) -> Result<String, JsValue>;
+    }
+
+    /// Asks the host for something LDAP needs (see `ldap.rs` for the JSON formats).
+    pub fn ldap_request(request: &str) -> Result<String, String> {
+        js_ldap(request).map_err(|e| {
+            e.as_string()
+                .unwrap_or_else(|| "this host has no LDAP client".to_string())
+        })
+    }
+
     /// A number in `[0, 1)`.
     pub fn random_f64() -> f64 {
         js_random()
@@ -80,10 +112,44 @@ mod imp {
     /// What a test installs to answer `pub.client:smtp` requests.
     pub type SmtpHook = Box<dyn Fn(&str) -> Result<String, String>>;
 
+    /// What a test installs to answer `pub.client:ftp` and `pub.client.ftp:*` requests.
+    pub type FtpHook = Box<dyn Fn(&str) -> Result<String, String>>;
+
+    /// What a test installs to answer `pub.client.ldap:*` requests.
+    pub type LdapHook = Box<dyn Fn(&str) -> Result<String, String>>;
+
     thread_local! {
         static STATE: Cell<u64> = const { Cell::new(0) };
         static HTTP_HOOK: RefCell<Option<HttpHook>> = const { RefCell::new(None) };
         static SMTP_HOOK: RefCell<Option<SmtpHook>> = const { RefCell::new(None) };
+        static FTP_HOOK: RefCell<Option<FtpHook>> = const { RefCell::new(None) };
+        static LDAP_HOOK: RefCell<Option<LdapHook>> = const { RefCell::new(None) };
+    }
+
+    /// Installs (or removes) the function that answers LDAP requests on this thread.
+    pub fn set_ldap_hook(hook: Option<LdapHook>) {
+        LDAP_HOOK.with(|h| *h.borrow_mut() = hook);
+    }
+
+    /// Sends one LDAP request through the test hook.
+    pub fn ldap_request(request: &str) -> Result<String, String> {
+        LDAP_HOOK.with(|h| match h.borrow().as_ref() {
+            Some(hook) => hook(request),
+            None => Err("this host has no LDAP client".to_string()),
+        })
+    }
+
+    /// Installs (or removes) the function that answers FTP requests on this thread.
+    pub fn set_ftp_hook(hook: Option<FtpHook>) {
+        FTP_HOOK.with(|h| *h.borrow_mut() = hook);
+    }
+
+    /// Sends one FTP request through the test hook.
+    pub fn ftp_request(request: &str) -> Result<String, String> {
+        FTP_HOOK.with(|h| match h.borrow().as_ref() {
+            Some(hook) => hook(request),
+            None => Err("this host has no FTP client".to_string()),
+        })
     }
 
     /// Installs (or removes) the function that answers SMTP requests on this thread.
@@ -145,9 +211,14 @@ mod imp {
     }
 }
 
-pub use imp::{http_request, nano_time, now_millis, random_f64, smtp_request};
+pub use imp::{
+    ftp_request, http_request, ldap_request, nano_time, now_millis, random_f64, smtp_request,
+};
 #[cfg(not(target_arch = "wasm32"))]
-pub use imp::{set_http_hook, set_smtp_hook, HttpHook, SmtpHook};
+pub use imp::{
+    set_ftp_hook, set_http_hook, set_ldap_hook, set_smtp_hook, FtpHook, HttpHook, LdapHook,
+    SmtpHook,
+};
 
 /// `n` random bytes (32 bits are taken from each draw of the host generator).
 pub fn random_bytes(n: usize) -> Vec<u8> {

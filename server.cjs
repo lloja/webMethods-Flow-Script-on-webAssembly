@@ -6,6 +6,8 @@ const path = require('node:path');
 const { run, check, supportedServices, configureCaches } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
 const { install: installHttpClient } = require('./http-client.cjs');
 const { install: installSmtpClient } = require('./smtp-client.cjs');
+const { install: installFtpClient } = require('./ftp-client.cjs');
+const { install: installLdapClient } = require('./ldap-client.cjs');
 
 const PORT = process.env.PORT || 3000;
 
@@ -14,6 +16,10 @@ const PORT = process.env.PORT || 3000;
 const HTTP_CLIENT = installHttpClient();
 // pub.client:smtp is enabled by default in Node (disable with FSL_SMTP_CLIENT=0): a flow can send mail.
 installSmtpClient();
+// pub.client:ftp and pub.client.ftp:* are enabled by default in Node (disable with FSL_FTP_CLIENT=0).
+installFtpClient();
+// pub.client.ldap:* is enabled by default in Node (disable with FSL_LDAP_CLIENT=0).
+installLdapClient();
 const OUTPUT_DIR = path.join(__dirname, 'output');
 
 // pub.cache needs cache managers and caches declared by the host: caches.json next to this file,

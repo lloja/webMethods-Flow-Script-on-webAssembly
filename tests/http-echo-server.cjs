@@ -25,7 +25,7 @@ http
         };
         if (req.url === '/token/last') return json(200, { body: lastToken });
         lastToken = body.toString('utf8');
-        if (req.url === '/token/ok') return json(200, { access_token: 'AT1', token_type: 'Bearer', expires_in: 3600, refresh_token: 'RT1', scope: 'a b' });
+        if (req.url === '/token/ok') return json(200, { access_token: 'AT1', token_type: 'Bearer', expires_in: 3600, refresh_token: 'RT1', scope: 'a b' }); // HashiCorpIgnore
         if (req.url === '/token/error') return json(400, { error: 'invalid_grant', error_description: 'bad code' });
         res.writeHead(200, { 'Content-Type': 'text/plain' });
         return res.end('hello');

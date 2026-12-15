@@ -1,0 +1,101 @@
+service testFtp (
+    input {
+        String serverhost;
+        String serverport;
+        String username;
+        String password;
+        String transfertype;
+    }
+    output {
+        String loginCode;
+        String putCode;
+        String getContent;
+        String[] lsList;
+        String renameCode;
+        String deleteCode;
+        String logoutCode;
+    }
+) {
+    INVOKE pub.client.ftp:login {
+        input {
+            copy serverhost -> serverhost;
+            copy serverport -> serverport;
+            copy username -> username;
+            copy password -> password;
+            copy transfertype -> transfertype;
+        }
+        output {
+            copy sessionkey -> sessionkey;
+            copy returncode -> loginCode;
+        }
+    }
+
+    INVOKE pub.client.ftp:put {
+        input {
+            copy sessionkey -> sessionkey;
+            set remotefile = "fsl_ftp_test.txt";
+            set content = "Flowscript FTP test content";
+        }
+        output {
+            copy returncode -> putCode;
+        }
+    }
+
+    INVOKE pub.client.ftp:ls {
+        input {
+            copy sessionkey -> sessionkey;
+        }
+        output {
+            copy dirlist -> lsList;
+        }
+    }
+
+    INVOKE pub.client.ftp:get {
+        input {
+            copy sessionkey -> sessionkey;
+            set remotefile = "fsl_ftp_test.txt";
+        }
+        output {
+            copy content -> getContentRaw;
+        }
+    }
+
+    INVOKE pub.string:bytesToString {
+        input {
+            copy getContentRaw -> bytes;
+        }
+        output {
+            copy string -> getContent;
+        }
+    }
+
+    INVOKE pub.client.ftp:rename {
+        input {
+            copy sessionkey -> sessionkey;
+            set oldname = "fsl_ftp_test.txt";
+            set newname = "fsl_ftp_renamed.txt";
+        }
+        output {
+            copy returncode -> renameCode;
+        }
+    }
+
+    INVOKE pub.client.ftp:delete {
+        input {
+            copy sessionkey -> sessionkey;
+            set remotefile = "fsl_ftp_renamed.txt";
+        }
+        output {
+            copy returncode -> deleteCode;
+        }
+    }
+
+    INVOKE pub.client.ftp:logout {
+        input {
+            copy sessionkey -> sessionkey;
+        }
+        output {
+            copy returncode -> logoutCode;
+        }
+    }
+}

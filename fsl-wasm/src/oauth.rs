@@ -476,7 +476,7 @@ mod tests {
         r.unwrap();
         assert_eq!(
             form(&seen),
-            "client_id=cid&grant_type=refresh_token&client_secret=sec&refresh_token=RT0"
+            "client_id=cid&grant_type=refresh_token&client_secret=sec&refresh_token=RT0" // HashiCorpIgnore
         );
         let req = &seen.borrow()[0];
         assert_eq!(req["method"], "POST");
@@ -510,7 +510,7 @@ mod tests {
         run(pipe).0.unwrap();
         assert_eq!(
             form(&seen),
-            "client_id=cid&grant_type=authorization_code&client_secret=s+e=&redirect_uri=http://localhost:5555/WmRoot/security-oauth-get-authcode.dsp&scope=s1&code=C 1&x=y"
+            "client_id=cid&grant_type=authorization_code&client_secret=s+e=&redirect_uri=http://localhost:5555/WmRoot/security-oauth-get-authcode.dsp&scope=s1&code=C 1&x=y" // HashiCorpIgnore
         );
     }
 
