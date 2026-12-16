@@ -1,0 +1,45 @@
+[
+    {
+        "name":  "create a key, look it up, add a second system, delete it, close and open a latch",
+        "input":  {
+                      "appId":  "ERP",
+                      "nativeId":  "e-77",
+                      "objectId":  "customer"
+                  },
+        "expectedOutput":  {
+                               "keyLength":  "41",
+                               "sameKey":  "true",
+                               "crmNative":  "c-1",
+                               "afterDelete":  "",
+                               "closed":  "true",
+                               "opened":  "false",
+                               "afterDeleteAll":  ""
+                           }
+    },
+    {
+        "name":  "a second run starts with an empty table",
+        "input":  {
+                      "appId":  "ERP",
+                      "nativeId":  "e-77",
+                      "objectId":  "customer"
+                  },
+        "expectedOutput":  {
+                               "keyLength":  "41",
+                               "sameKey":  "true",
+                               "crmNative":  "c-1",
+                               "afterDelete":  "",
+                               "closed":  "true",
+                               "opened":  "false",
+                               "afterDeleteAll":  ""
+                           }
+    },
+    {
+        "name":  "an object ID longer than the column is refused",
+        "input":  {
+                      "appId":  "ERP",
+                      "nativeId":  "e-77",
+                      "objectId":  "ooooooooooooooooooooooooooooooo"
+                  },
+        "expectedError":  "[ISC.0084.9205] Error Message: A truncation error was encountered trying to shrink VARCHAR 'ooooooooooooooooooooooooooooooo' to length 30.; Error Code: 30000; SQLState: 22001"
+    }
+]

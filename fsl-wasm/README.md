@@ -60,7 +60,7 @@ const result = JSON.parse(run(flow, JSON.stringify({ name: 'Ada' })));
 |---|---|---|
 | `run(source, inputJson, optionsJson?)` | JSON string `{ "output": {...}, "logs": [...] }`, plus `"response"` when a flow called the `pub.flow` response services (see below) and `"trace"` when asked | `Error` with text `Name: message`, such as `ServiceException: / by zero` or `ParseError: ... (line 3, column 5)` |
 | `check(source)` | JSON string `{ "name": "...", "outputs": [...] }` | `ParseError` |
-| `supportedServices()` | array of service names (238) | never |
+| `supportedServices()` | array of service names (249) | never |
 | `hasRegex()` | `true` when built with `-Regex`, so `useRegex` works | never |
 
 `output` holds only the fields declared in the service's `output { }` signature. If the flow
@@ -137,9 +137,11 @@ folder is read on every request, so a new flow needs no restart.
 
 | Route | Purpose |
 |---|---|
-| `GET /health` | Status, `deployEnabled`, `deployTokenRequired` and list of endpoints |
+| `GET /health` | Status, `deployEnabled`, `deployTokenRequired`, `uptimeSeconds`, `memory`, `deployedFlows`, `caches` and list of endpoints |
 | `POST /deploy` | `{"flow": "...", "overwrite": true}` writes `output/<ServiceName>/flow.flow`; off unless `FSL_DEPLOY=1` |
 | `DELETE /deploy/<ServiceName>` | Removes `output/<ServiceName>/flow.flow` (same switch) |
+| `GET /export` | JSON bundle (`fsl-bundle`, version 1) of every deployed flow with its `tests/cases.json` and `caches.json` |
+| `POST /import` | Deploys a bundle, all or nothing (same switch, origin check and token as `/deploy`; `overwrite` in the body or `?overwrite=true`) |
 | `GET /services` | Deployed flows and supported `pub.*` services |
 | `GET /openapi.json` | OpenAPI document built from the flow signatures |
 | `GET /docs` | Interactive API page (`playground/docs.html`): try every route from the browser; reads `/openapi.json`, no CDN |
@@ -153,9 +155,13 @@ Deploy parses the flow, accepts names of letters, digits and underscores (at mos
 exists (unless `"overwrite": true`), refuses a request whose `Origin` differs from `Host` (403), limits the body
 to 1 MB (413) and writes the file atomically. Undeploy removes `output/<ServiceName>/flow.flow` (keeping any `tests/`
 subfolder, and removing the service folder only when empty).
-When `FSL_DEPLOY_TOKEN` is set, both endpoints require `Authorization: Bearer <token>` (401 otherwise).
+When `FSL_DEPLOY_TOKEN` is set, these endpoints and `GET /export` require `Authorization: Bearer <token>` (401 otherwise).
 Without a token, it has no authentication: any client that can reach the port can add or remove flows.
 Details: "Keeping your own flows" in the root `README.md`.
+
+`FSL_CORS_ORIGIN` (unset or `*` = any origin, `none` = no CORS headers, or a comma list of allowed origins) and
+`FSL_LOG_LEVEL` (`silent` default, `info` or `debug`: one JSON line per request, never the query string, body or token)
+are read on every request. `FSL_CORS_ORIGIN` never opens deploy, undeploy, import or export to another origin.
 
 `pub.client:http` is enabled by default in Node via `http-client.cjs` (disable with `FSL_HTTP_CLIENT=0`
 or `cli.cjs --no-http`). Each request runs in a child Node process, so the server waits while a call runs
@@ -184,7 +190,7 @@ run here.
 | `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | Hand-written lexer and recursive-descent parser for the subset |
 | `src/interp.rs` | Tree-walking interpreter: steps, loops, `TRY`, `EXIT`, expressions |
 | `src/pipeline.rs`, `src/value.rs` | JSON pipeline paths, `%token%` substitution, number and text conversion |
-| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/cache.rs`, `src/flowsvc.rs`, `src/httpresp.rs`, `src/xmldata.rs`, `src/mime.rs`, `src/hash.rs`, `src/http.rs`, `src/oauth.rs`, `src/smtp.rs`, `src/ftp.rs`, `src/ldap.rs`, `src/host.rs` | The `pub.*` services (238) and their helpers; `http.rs` is `pub.client:http`, `oauth.rs` is `pub.client.oauth:getExternalAccessToken` and `smtp.rs` is `pub.client:smtp`, `ftp.rs` is `pub.client:ftp` and `pub.client.ftp:*`, `ldap.rs` is `pub.client.ldap:*`; all of them ask the host (`host.rs`) to do the network work |
+| `src/services.rs`, `src/collections.rs`, `src/compress.rs`, `src/datetime.rs`, `src/javatime.rs`, `src/decimal.rs`, `src/xml.rs`, `src/xmlvalues.rs`, `src/jsoniter.rs`, `src/iostreams.rs`, `src/jsonschema.rs`, `src/storage.rs`, `src/synchronization.rs`, `src/cache.rs`, `src/flowsvc.rs`, `src/httpresp.rs`, `src/xmldata.rs`, `src/mime.rs`, `src/hash.rs`, `src/http.rs`, `src/oauth.rs`, `src/smtp.rs`, `src/ftp.rs`, `src/ldap.rs`, `src/host.rs` | The `pub.*` services (249) and their helpers; `http.rs` is `pub.client:http`, `oauth.rs` is `pub.client.oauth:getExternalAccessToken` and `smtp.rs` is `pub.client:smtp`, `ftp.rs` is `pub.client:ftp` and `pub.client.ftp:*`, `ldap.rs` is `pub.client.ldap:*`; all of them ask the host (`host.rs`) to do the network work |
 | `src/regex.rs` | Optional regex engine, compiled in only with the `regex` feature |
 | `src/lib.rs` | Rust API and the `wasm-bindgen` exports |
 | `docs/supported-subset.md` | What is supported, why, and which behaviours are assumptions |
@@ -223,3 +229,4 @@ Flows from other versions will likely work for the common subset, but have not b
 - `.bob/skills/wm-integration-skills/skills/common/service-catalogs/wm-service-catalog/*.yaml` (lookup in `_index.yaml`): service signatures.
 - `wasm-bindgen` 0.2.130 release (`wasm-bindgen-0.2.130-x86_64-pc-windows-msvc.tar.gz`, from the project's GitHub releases): the CLI used to generate the JavaScript bindings.
 - The build and test commands in this file were run on Windows with Rust 1.100.1 (stable, MSVC) and Node v24.18.0. The `pkg/web` package was also loaded and run in headless Microsoft Edge through the playground (all four samples, plus the check button, then labelled `Check`, on a bad flow).
+ `Check`, on a bad flow).

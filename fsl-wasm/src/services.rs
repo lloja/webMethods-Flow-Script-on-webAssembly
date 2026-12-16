@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::decimal::{Dec, Mode};
 use crate::error::FlowError;
 use crate::value::{java_double_string, parse_num, to_text};
-use crate::{collections, datetime, hash, host, iostreams, pipeline, textutil, xml};
+use crate::{collections, datetime, hash, host, iostreams, javatime, pipeline, textutil, xml};
 
 pub const SUPPORTED: &[&str] = &[
     "pub.string:concat",
@@ -160,6 +160,8 @@ pub const SUPPORTED: &[&str] = &[
     "pub.date:getWorkingDays",
     "pub.date:currentNanoTime",
     "pub.date:elapsedNanoTime",
+    "pub.datetime:build",
+    "pub.datetime:increment",
     "pub.hashtable:createHashtable",
     "pub.hashtable:put",
     "pub.hashtable:get",
@@ -192,6 +194,15 @@ pub const SUPPORTED: &[&str] = &[
     "pub.storage:releaseLocks",
     "pub.storage:startup",
     "pub.storage:shutdown",
+    "pub.synchronization.xref:createXReference",
+    "pub.synchronization.xref:insertXReference",
+    "pub.synchronization.xref:getCanonicalKey",
+    "pub.synchronization.xref:getNativeId",
+    "pub.synchronization.xref:deleteXReference",
+    "pub.synchronization.xref:deleteByObjectId",
+    "pub.synchronization.latch:closeLatch",
+    "pub.synchronization.latch:openLatch",
+    "pub.synchronization.latch:isLatchClosed",
     "pub.cache:containsKey",
     "pub.cache:get",
     "pub.cache:getAll",
@@ -1204,11 +1215,13 @@ fn dispatch(
         }
         // ----- pub.date, pub.hashtable, pub.document, pub.storage: own modules -------------
         n if n.starts_with("pub.date:") => datetime::call(n, p),
+        n if n.starts_with("pub.datetime:") => javatime::call(n, p),
         n if n.starts_with("pub.hashtable:") || n.starts_with("pub.document:") => {
             collections::call(n, p)
         }
         n if n.starts_with("pub.flow:") => crate::flowsvc::call(n, p, last_error, logs),
         n if n.starts_with("pub.storage:") => crate::storage::call(n, p),
+        n if n.starts_with("pub.synchronization.") => crate::synchronization::call(n, p),
         n if n.starts_with("pub.xmldata:") => crate::xmldata::call(n, p),
         n if n.starts_with("pub.mime:") => crate::mime::call(n, p),
         n if n.starts_with("pub.cache") => crate::cache::call(n, p),

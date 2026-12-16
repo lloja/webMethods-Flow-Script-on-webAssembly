@@ -1,0 +1,121 @@
+[
+    {
+        "name": "build and increment (values from Integration Server 11.1)",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm",
+            "year": "2024",
+            "month": "2",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-03-30 12:00:00",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "addMonths": "1",
+            "addDays": "-1",
+            "addHours": "-1"
+        },
+        "expectedOutput": {
+            "built": "2024-02-29 13:05",
+            "endDate": "2024-04-29 11:00:00"
+        }
+    },
+    {
+        "name": "month end is clamped (values from Integration Server 11.1)",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm",
+            "year": "2024",
+            "month": "2",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-01-31 12:00:00",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "addMonths": "1",
+            "addDays": "0",
+            "addHours": "0"
+        },
+        "expectedOutput": {
+            "built": "2024-02-29 13:05",
+            "endDate": "2024-02-29 12:00:00"
+        }
+    },
+    {
+        "name": "zone letters need a timeZone (values from Integration Server 11.1)",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm XXX z",
+            "year": "2024",
+            "month": "2",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-03-30 12:00:00",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm XXX z",
+            "addMonths": "0",
+            "addDays": "1",
+            "addHours": "0",
+            "timeZone": "GMT+02:00"
+        },
+        "expectedOutput": {
+            "built": "2024-02-29 13:05 +02:00 GMT+02:00",
+            "endDate": "2024-03-31 12:00 +02:00 GMT+02:00"
+        }
+    },
+    {
+        "name": "month 13 is rejected (message from Integration Server 11.1)",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm",
+            "year": "2024",
+            "month": "13",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-03-30 12:00:00",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "addMonths": "0",
+            "addDays": "0",
+            "addHours": "0"
+        },
+        "expectedError": "Invalid value for MonthOfYear (valid values 1 - 12): 13"
+    },
+    {
+        "name": "text after the pattern is rejected (message from Integration Server 11.1)",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm",
+            "year": "2024",
+            "month": "2",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-03-30 12:00:00 extra",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "addMonths": "0",
+            "addDays": "0",
+            "addHours": "0"
+        },
+        "expectedError": "could not be parsed, unparsed text found at index 19"
+    },
+    {
+        "name": "a region time zone is refused, not approximated",
+        "input": {
+            "pattern": "yyyy-MM-dd HH:mm",
+            "year": "2024",
+            "month": "2",
+            "dayofmonth": "29",
+            "hour": "13",
+            "minute": "5",
+            "startDate": "2024-03-30 12:00:00",
+            "startDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "endDatePattern": "yyyy-MM-dd HH:mm:ss",
+            "addMonths": "0",
+            "addDays": "0",
+            "addHours": "0",
+            "timeZone": "Europe/Paris"
+        },
+        "expectedError": "pub.datetime: the time zone region 'Europe/Paris'"
+    }
+]

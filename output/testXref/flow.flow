@@ -1,0 +1,342 @@
+interface Common
+
+service testXref (
+    input {
+        String appId;
+        String nativeId;
+        String objectId;
+    }
+    output {
+        String keyLength;
+        String sameKey;
+        String crmNative;
+        String afterDelete;
+        String closed;
+        String opened;
+        String afterDeleteAll;
+    }
+) {
+    INVOKE pub.synchronization.xref:createXReference {
+        input {
+            mapSource {
+                String appId;
+                String nativeId;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String nativeId;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy nativeId -> nativeId;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String canonicalKey;
+            }
+            mapTarget {
+                String key;
+            }
+            copy canonicalKey -> key;
+        }
+    }
+    INVOKE pub.string:length {
+        input {
+            mapSource {
+                String key;
+            }
+            mapTarget {
+                String inString;
+            }
+            copy key -> inString;
+        }
+        output {
+            mapSource {
+                String value;
+            }
+            mapTarget {
+                String keyLength;
+            }
+            copy value -> keyLength;
+        }
+    }
+    INVOKE pub.synchronization.xref:getCanonicalKey {
+        input {
+            mapSource {
+                String appId;
+                String nativeId;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String nativeId;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy nativeId -> nativeId;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String canonicalKey;
+            }
+            mapTarget {
+                String lookedUp;
+            }
+            copy canonicalKey -> lookedUp;
+        }
+    }
+    INVOKE pub.string:compareStrings {
+        input {
+            mapSource {
+                String key;
+                String lookedUp;
+            }
+            mapTarget {
+                String inString1;
+                String inString2;
+            }
+            copy key -> inString1;
+            copy lookedUp -> inString2;
+        }
+        output {
+            mapSource {
+                String isEqual;
+            }
+            mapTarget {
+                String sameKey;
+            }
+            copy isEqual -> sameKey;
+        }
+    }
+    INVOKE pub.synchronization.xref:insertXReference {
+        input {
+            mapSource {
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String nativeId;
+                String canonicalKey;
+                String objectId;
+            }
+            set appId = "CRM";
+            set nativeId = "c-1";
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+    }
+    INVOKE pub.synchronization.xref:getNativeId {
+        input {
+            mapSource {
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            set appId = "CRM";
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String nativeId;
+            }
+            mapTarget {
+                String crmNative;
+            }
+            copy nativeId -> crmNative;
+        }
+    }
+    INVOKE pub.synchronization.xref:deleteXReference {
+        input {
+            mapSource {
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            set appId = "CRM";
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+    }
+    INVOKE pub.synchronization.xref:getNativeId {
+        input {
+            mapSource {
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            set appId = "CRM";
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String nativeId;
+            }
+            mapTarget {
+                String afterDelete;
+            }
+            copy nativeId -> afterDelete;
+        }
+    }
+    INVOKE pub.synchronization.latch:closeLatch {
+        input {
+            mapSource {
+                String appId;
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+    }
+    INVOKE pub.synchronization.latch:isLatchClosed {
+        input {
+            mapSource {
+                String appId;
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String isLatchClosed;
+            }
+            mapTarget {
+                String closed;
+            }
+            copy isLatchClosed -> closed;
+        }
+    }
+    INVOKE pub.synchronization.latch:openLatch {
+        input {
+            mapSource {
+                String appId;
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+    }
+    INVOKE pub.synchronization.latch:isLatchClosed {
+        input {
+            mapSource {
+                String appId;
+                String key;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String canonicalKey;
+                String objectId;
+            }
+            copy appId -> appId;
+            copy key -> canonicalKey;
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String isLatchClosed;
+            }
+            mapTarget {
+                String opened;
+            }
+            copy isLatchClosed -> opened;
+        }
+    }
+    INVOKE pub.synchronization.xref:deleteByObjectId {
+        input {
+            mapSource {
+                String objectId;
+            }
+            mapTarget {
+                String objectId;
+            }
+            copy objectId -> objectId;
+        }
+    }
+    INVOKE pub.synchronization.xref:getCanonicalKey {
+        input {
+            mapSource {
+                String appId;
+                String objectId;
+            }
+            mapTarget {
+                String appId;
+                String nativeId;
+                String objectId;
+            }
+            copy appId -> appId;
+            set nativeId = "e-77";
+            copy objectId -> objectId;
+        }
+        output {
+            mapSource {
+                String canonicalKey;
+            }
+            mapTarget {
+                String afterDeleteAll;
+            }
+            copy canonicalKey -> afterDeleteAll;
+        }
+    }
+    MAP {
+        mapSource {
+            String appId;
+            String nativeId;
+            String objectId;
+            String key;
+            String canonicalKey;
+            String lookedUp;
+            String value;
+            String isEqual;
+            String isLatchClosed;
+        }
+        drop appId;
+        drop nativeId;
+        drop objectId;
+        drop key;
+        drop canonicalKey;
+        drop lookedUp;
+        drop value;
+        drop isEqual;
+        drop isLatchClosed;
+    }
+}

@@ -81,6 +81,7 @@ pub fn run_with(svc: &Service, input: Value, trace: bool) -> Result<RunResult, F
     crate::iostreams::reset_all();
     crate::mime::reset();
     crate::storage::reset_all();
+    crate::synchronization::reset_all();
     crate::flowsvc::reset();
     crate::httpresp::reset();
     crate::cache::start_run();

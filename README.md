@@ -36,7 +36,7 @@ publishes flows as REST endpoints, and a browser playground.
 | Area | Coverage |
 |---|---|
 | Steps | `MAP`, `MAPFOREACH`, `INVOKE`, `TRANSFORM`, `SEQUENCE`, `BRANCH`, `IF` / `ELSEIF` / `ELSE`, `SWITCH` / `CASE`, `LOOP`, `REPEAT`, `WHILE`, `DO` / `UNTIL`, `TRY` / `CATCH` / `FINALLY`, `EXIT`, `BREAK`, `CONTINUE` |
-| Services | 238 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp` (14) and `pub.client.ldap` (7) (25, Node only, see below) |
+| Services | 249 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.datetime` (2), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.synchronization.xref` (6), `pub.synchronization.latch` (3), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp` (14) and `pub.client.ldap` (7) (25, Node only, see below) |
 | Not supported | Adapters, the other `pub.client` services, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
 | Optional | Regular expressions for `useRegex` (`./build.ps1 -Regex`; larger module) |
 
@@ -124,6 +124,8 @@ node server.cjs        # PORT env variable, default 3000
 | `GET /health` | Status, `deployEnabled` and list of endpoints |
 | `POST /deploy` | `{"flow": "...", "overwrite": true}` writes `output/<ServiceName>/flow.flow`; off unless the server starts with `FSL_DEPLOY=1` |
 | `DELETE /deploy/<ServiceName>` | Removes `output/<ServiceName>/flow.flow` (same switch; see "Keeping your own flows") |
+| `GET /export` | One JSON bundle `{"format": "fsl-bundle", "version": 1, "flows": [{name, flow, cases?, caches?}]}` of every deployed flow with its `tests/cases.json` and `tests/caches.json`; refuses other origins, needs the token when `FSL_DEPLOY_TOKEN` is set |
+| `POST /import` | Deploys such a bundle: every flow is parsed first and nothing is written unless all pass (400 with the list of errors); 409 when a flow exists, unless `"overwrite": true` or `?overwrite=true`; same switch, origin check and token as `/deploy`; body up to 16 MB, each flow up to 1 MB, at most 1000 flows |
 
 ### Using the playground
 
@@ -182,6 +184,12 @@ Keeping your own flows:
   editor (`DELETE /deploy/<ServiceName>`). Only `flow.flow` goes: a `tests/` folder next to it stays, and the
   folder is removed only when it is empty. It also removes the example flows that ship in `output/` (they are
   in Git, so `git restore output` brings them back).
+- **Export All** downloads `fsl-bundle.json`: every flow on the server with its tests (`GET /export`). It works whenever
+  the page is served by `node server.cjs`, with or without `FSL_DEPLOY=1`.
+- **Import Bundle** loads such a file and deploys all its flows (`POST /import`), which needs `FSL_DEPLOY=1`. If some
+  flows already exist, the page lists them and asks before replacing; a flow that does not parse stops the whole
+  import and the page lists the errors. When the bundle holds no `caches` for a flow, an existing
+  `tests/caches.json` of that flow stays as it is.
 
 Security of `FSL_DEPLOY=1`: any client that can reach the port can add, replace or remove a flow, and a flow can
 call the `pub.client` services (HTTP, SMTP, FTP, LDAP) from the server machine. The server refuses a deploy or
@@ -193,6 +201,20 @@ The playground asks for the token after the first `401`, keeps it only in the me
 `localStorage`) and sends it from then on. The token is a shared secret sent in clear text unless you put HTTPS in
 front of the server, so it does not replace a network you control. The flow routes (`/run`, `/invoke`, `/check`)
 are not protected by it. Leave deploy off in the Docker image unless you need it.
+
+Two more environment variables, both read on every request:
+
+- `FSL_CORS_ORIGIN` says which web pages on other origins may read the answers. Unset or `*` allows any origin (the
+  behaviour before the variable existed). `none` sends no CORS headers, so only pages served by this server can read the
+  answers. A comma list such as `http://a.example,http://b.example:8080` allows only those origins: the matching one is
+  echoed back with `Vary: Origin`, any other origin gets no CORS headers. It never opens deploy, undeploy, import or
+  export to another origin: those routes refuse a foreign `Origin` (403) whatever it says.
+- `FSL_LOG_LEVEL` is `silent` (default, also for any unknown value), `info` or `debug`. `info` writes one JSON line to
+  stdout per request when the answer is sent: `time`, `method`, `path`, `status`, `ms`. `debug` adds `origin`, `remote`,
+  `requestBytes` and `userAgent`. The query string, the body and the `Authorization` header are never logged.
+
+`GET /health` also reports `uptimeSeconds`, `memory` (`rss` and `heapUsed` in bytes), `deployedFlows` and `caches`
+(`managers` and `caches` declared in `caches.json`).
 
 The page runs the WebAssembly module in the browser, so the services that need a Node host
 (`pub.client:http`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp:*`, `pub.client.ldap:*` and the OAuth
@@ -318,10 +340,10 @@ webMethods flow services are often called easy to build and hard to move. FSL on
 settle that, but this project gives some numbers and a way to ask the question.
 
 **The catalog.** The service catalog bundled with the code generator lists 735 built-in services in
-96 packages. This runtime implements 238 of them (32%). Those 213 are the ones that work on data
+96 packages. This runtime implements 249 of them (34%). Those 224 are the ones that work on data
 inside one process: strings, maths, dates, lists, documents, JSON, XML, MIME, flow control, hashing,
-and in-memory storage and caches; the other 25 are `pub.client:http`,
-`pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp` and the `pub.client.ftp` (14) and `pub.client.ldap` (7) services, which need a Node host. The other 497 depend on the server: events (44), SOAP handlers and utilities
+and in-memory storage, caches, cross-references and latches; the other 25 are `pub.client:http`,
+`pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp` and the `pub.client.ftp` (14) and `pub.client.ldap` (7) services, which need a Node host. The other 486 depend on the server: events (44), SOAP handlers and utilities
 (65), triggers, the scheduler, JMS, SFTP, packages, the vault, and so on. Rounded, about
 three quarters of the catalog is server-bound and one quarter is portable, so "80/20" is a fair
 first description of the catalog by count. A few of the remaining services, such as the rest of
@@ -386,5 +408,5 @@ need only a few replacements, and how many are bound to the platform.
 - [`playground/index.html`](playground/index.html): the playground page; the steps in "Using the playground" were taken from its markup and script.
 - [`server.cjs`](server.cjs) and [`tests/http-test.cjs`](tests/http-test.cjs): the `POST /deploy`, `DELETE /deploy/<ServiceName>` and `FSL_DEPLOY_TOKEN` rules (limits, status codes, `FSL_DEPLOY`) were taken from the code. The playground save, download, open and deploy behaviour was tested in headless Edge; no external source was used.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
-- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 238 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
+- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 249 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.

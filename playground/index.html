@@ -133,7 +133,10 @@
     <button id="open" title="Load a .flow file and an optional .json input file">Open</button>
     <button id="deploy" disabled title="Checking whether the server accepts deploys...">Deploy</button>
     <button id="undeploy" disabled title="Checking whether the server accepts deploys...">Undeploy</button>
+    <button id="export-all" disabled title="Checking whether this page is served by server.cjs...">Export All</button>
+    <button id="import-bundle" disabled title="Checking whether the server accepts deploys...">Import Bundle</button>
     <input type="file" id="file" multiple accept=".flow,.json,.txt" hidden>
+    <input type="file" id="bundle-file" accept=".json" hidden>
   </div>
   <span class="info" id="info">Loading WebAssembly...</span>
 </header>
@@ -771,16 +774,24 @@ async function initDeploy() {
   const btn = $('deploy');
   try {
     const r = await fetch('/health', { cache: 'no-store' });
-    if (r.ok && (await r.json()).deployEnabled === true) {
+    const health = r.ok ? await r.json() : {};
+    if (r.ok) {
+      $('export-all').disabled = false;
+      $('export-all').title = 'Download every flow deployed on the server (with its tests) as one fsl-bundle.json';
+    }
+    if (health.deployEnabled === true) {
       btn.disabled = false;
       btn.title = 'Write this flow to output/<ServiceName>/flow.flow on the server';
       $('undeploy').disabled = false;
       $('undeploy').title = 'Remove the deployed flow with this service name from the server';
+      $('import-bundle').disabled = false;
+      $('import-bundle').title = 'Load an fsl-bundle.json file and deploy every flow in it (all or nothing)';
       return;
     }
-    btn.title = $('undeploy').title = 'Deploy is off. Start the server with FSL_DEPLOY=1 (node server.cjs).';
+    btn.title = $('undeploy').title = $('import-bundle').title = 'Deploy is off. Start the server with FSL_DEPLOY=1 (node server.cjs).';
   } catch (_) {
-    btn.title = $('undeploy').title = 'Deploy needs server.cjs; this page is not served by it.';
+    btn.title = $('undeploy').title = $('import-bundle').title = 'Deploy needs server.cjs; this page is not served by it.';
+    $('export-all').title = 'Export needs server.cjs; this page is not served by it.';
   }
 }
 // The server may need a token (FSL_DEPLOY_TOKEN). It is asked for after a 401, kept only in this page's
@@ -842,6 +853,60 @@ $('undeploy').addEventListener('click', async () => {
     say(`Undeploy failed: ${e.message}`, 'error');
   }
   $('undeploy').disabled = false;
+});
+// Export All / Import Bundle: one JSON file holds every deployed flow with its tests (GET /export, POST /import).
+$('export-all').addEventListener('click', async () => {
+  $('export-all').disabled = true;
+  try {
+    const { status, body } = await deployFetch('/export', { method: 'GET' });
+    if (status === 200) {
+      saveAs('fsl-bundle.json', JSON.stringify(body, null, 2));
+      say(`Exported ${body.flows.length} flow${body.flows.length === 1 ? '' : 's'} to fsl-bundle.json.`, 'ok');
+    } else {
+      say(`Export failed (${status}): ${body.error || 'no details'}`, 'error');
+    }
+  } catch (e) {
+    say(`Export failed: ${e.message}`, 'error');
+  }
+  $('export-all').disabled = false;
+});
+const MAX_BUNDLE_BYTES = 16 * 1024 * 1024;
+$('import-bundle').addEventListener('click', () => $('bundle-file').click());
+$('bundle-file').addEventListener('change', async () => {
+  const file = $('bundle-file').files[0];
+  $('bundle-file').value = '';
+  if (!file) return;
+  if (file.size > MAX_BUNDLE_BYTES) return say(`'${file.name}' is larger than 16 MB and was not imported.`, 'error');
+  let text;
+  try {
+    text = await file.text();
+    const b = JSON.parse(text);
+    if (!b || b.format !== 'fsl-bundle' || !Array.isArray(b.flows)) throw new Error('not an fsl-bundle file (see Export All)');
+    if (!confirm(`Deploy ${b.flows.length} flow${b.flows.length === 1 ? '' : 's'} from '${file.name}' to the server?`)) return;
+  } catch (e) {
+    return say(`Cannot import '${file.name}': ${e.message}`, 'error');
+  }
+  $('import-bundle').disabled = true;
+  const send = (overwrite) => deployFetch('/import' + (overwrite ? '?overwrite=true' : ''), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: text,
+  });
+  try {
+    let res = await send(false);
+    if (res.status === 409 && confirm(`Already deployed: ${res.body.exists.join(', ')}.\nReplace them?`)) res = await send(true);
+    if (res.status === 200) {
+      refreshSelect('');
+      say(`Imported ${res.body.count} flow${res.body.count === 1 ? '' : 's'}: ${res.body.imported.join(', ')}.` +
+        (res.body.replaced.length ? `\nReplaced: ${res.body.replaced.join(', ')}` : ''), 'ok');
+    } else if (res.status === 409) {
+      say('Import cancelled: nothing was written.', 'error');
+    } else {
+      say(`Import failed (${res.status}): ${res.body.error || 'no details'}` +
+        (res.body.errors ? '\n' + res.body.errors.join('\n') : ''), 'error');
+    }
+  } catch (e) {
+    say(`Import failed: ${e.message}`, 'error');
+  }
+  $('import-bundle').disabled = false;
 });
 initDeploy();
 

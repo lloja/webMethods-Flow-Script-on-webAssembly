@@ -1,0 +1,100 @@
+interface Common
+
+service testDatetime (
+    input {
+        String pattern;
+        String year;
+        String month;
+        String dayofmonth;
+        String hour;
+        String minute;
+        String startDate;
+        String startDatePattern;
+        String endDatePattern;
+        String timeZone;
+        String addMonths;
+        String addDays;
+        String addHours;
+    }
+    output {
+        String built;
+        String endDate;
+    }
+) {
+    INVOKE pub.datetime:build {
+        input {
+            mapSource {
+                String pattern;
+                String year;
+                String month;
+                String dayofmonth;
+                String hour;
+                String minute;
+                String timeZone;
+            }
+            mapTarget {
+                String pattern;
+                String year;
+                String month;
+                String dayofmonth;
+                String hour;
+                String minute;
+                String timeZone;
+            }
+            copy pattern -> pattern;
+            copy year -> year;
+            copy month -> month;
+            copy dayofmonth -> dayofmonth;
+            copy hour -> hour;
+            copy minute -> minute;
+            copy timeZone -> timeZone;
+        }
+        output {
+            mapSource {
+                String value;
+            }
+            mapTarget {
+                String built;
+            }
+            copy value -> built;
+        }
+    }
+    INVOKE pub.datetime:increment {
+        input {
+            mapSource {
+                String startDate;
+                String startDatePattern;
+                String endDatePattern;
+                String timeZone;
+                String addMonths;
+                String addDays;
+                String addHours;
+            }
+            mapTarget {
+                String startDate;
+                String startDatePattern;
+                String endDatePattern;
+                String timeZone;
+                String addMonths;
+                String addDays;
+                String addHours;
+            }
+            copy startDate -> startDate;
+            copy startDatePattern -> startDatePattern;
+            copy endDatePattern -> endDatePattern;
+            copy timeZone -> timeZone;
+            copy addMonths -> addMonths;
+            copy addDays -> addDays;
+            copy addHours -> addHours;
+        }
+        output {
+            mapSource {
+                String endDate;
+            }
+            mapTarget {
+                String endDate;
+            }
+            copy endDate -> endDate;
+        }
+    }
+}
