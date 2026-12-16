@@ -195,7 +195,7 @@ Security of `FSL_DEPLOY=1`: any client that can reach the port can add, replace 
 call the `pub.client` services (HTTP, SMTP, FTP, LDAP) from the server machine. The server refuses a deploy or
 undeploy request whose `Origin` is another site, so a web page elsewhere cannot use your browser to do it.
 To require a password as well, start the server with `FSL_DEPLOY_TOKEN` set (for example
-`$env:FSL_DEPLOY='1'; $env:FSL_DEPLOY_TOKEN='a-long-random-text'; node server.cjs`). Deploy and undeploy then need the
+`$env:FSL_DEPLOY='1'; $env:FSL_DEPLOY_TOKEN='a-long-random-text'; node server.cjs`). Deploy, undeploy, import and export then need the
 header `Authorization: Bearer <token>`; the answer is `401` without it, and `/health` shows `deployTokenRequired`.
 The playground asks for the token after the first `401`, keeps it only in the memory of the page (not in
 `localStorage`) and sends it from then on. The token is a shared secret sent in clear text unless you put HTTPS in
@@ -215,6 +215,35 @@ Two more environment variables, both read on every request:
 
 `GET /health` also reports `uptimeSeconds`, `memory` (`rss` and `heapUsed` in bytes), `deployedFlows` and `caches`
 (`managers` and `caches` declared in `caches.json`).
+
+**Switching server options.** The playground has no settings panel on purpose: a switch in the page would let any client that reaches the port turn
+deploy or the network hosts on for itself. Every option is an environment variable that you set when you start
+`node server.cjs`; to change one, stop the server and start it again with the new value. The playground reads the
+state from `GET /health` when it loads, so reload the page afterwards.
+
+| Option | Variable | Default | What it switches |
+|---|---|---|---|
+| Deploy, Undeploy, Import Bundle | `FSL_DEPLOY=1` | off | Enables `POST /deploy`, `DELETE /deploy/<name>` and `POST /import`. Export All needs no switch. |
+| Password for those routes | `FSL_DEPLOY_TOKEN=<text>` | none | Deploy, undeploy, import and export then need `Authorization: Bearer <text>`; the page asks for it after a `401`. |
+| `pub.client:http` and OAuth | `FSL_HTTP_CLIENT=0` | on | Set to `0` to turn the HTTP host off. |
+| `pub.client:smtp` | `FSL_SMTP_CLIENT=0` | on | Set to `0` to turn real mail sending off. |
+| `pub.client:ftp`, `pub.client.ftp:*` | `FSL_FTP_CLIENT=0` | on | Set to `0` to turn the FTP host off. |
+| `pub.client.ldap:*` | `FSL_LDAP_CLIENT=0` | on | Set to `0` to turn the LDAP host off. |
+| Cross-origin reads | `FSL_CORS_ORIGIN` | any origin | `none`, or a comma list of origins (see above). |
+| Request log | `FSL_LOG_LEVEL` | `silent` | `info` or `debug` (see above). |
+| Port | `PORT` | `3000` | The port the server listens on. |
+
+PowerShell, all deploy options on and the mail host off:
+
+```powershell
+$env:FSL_DEPLOY = '1'; $env:FSL_DEPLOY_TOKEN = 'a-long-random-text'; $env:FSL_SMTP_CLIENT = '0'
+node server.cjs
+```
+
+Variables stay set in that PowerShell window until you remove them (`Remove-Item Env:FSL_DEPLOY`) or close it.
+In Docker pass them with `-e`, for example `docker run -p 3000:3000 -e FSL_DEPLOY=1 -e FSL_HTTP_CLIENT=0 <image>`
+(replace `<image>` with the image name you built). The host switches (`FSL_*_CLIENT`) are read when the server starts,
+which is why a restart is needed.
 
 The page runs the WebAssembly module in the browser, so the services that need a Node host
 (`pub.client:http`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp:*`, `pub.client.ldap:*` and the OAuth
