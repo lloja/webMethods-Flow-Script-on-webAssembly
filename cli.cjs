@@ -4,6 +4,9 @@
 //   node cli.cjs run <flow.flow> [input.json | '{"key":"val"}'] [--trace] [--http] [--smtp] [--caches <caches.json>]
 //   node cli.cjs check <flow.flow>
 //   node cli.cjs services
+//   node cli.cjs test [ServiceName ...]
+//   node cli.cjs deploy <flow.flow> [--url <server>] [--token <token>] [--overwrite]
+//   node cli.cjs undeploy <ServiceName> [--url <server>] [--token <token>]
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +33,9 @@ Usage:
   node cli.cjs run <file.flow> [input] [options]   Execute a flow file
   node cli.cjs check <file.flow>                  Validate syntax & inspect signatures
   node cli.cjs services                           List all supported pub.* services
+  node cli.cjs test [ServiceName ...]             Run output/<ServiceName>/tests/cases.json (all flows when no name)
+  node cli.cjs deploy <file.flow> [options]       Send a flow to a running server (POST /deploy)
+  node cli.cjs undeploy <ServiceName> [options]   Remove a deployed flow (DELETE /deploy/<ServiceName>)
   node cli.cjs --help                             Show this help message
 
 Options:
@@ -41,11 +47,77 @@ Options:
   --no-ftp            Disallow pub.client:ftp and pub.client.ftp:* (or set FSL_FTP_CLIENT=0)
   --no-ldap           Disallow pub.client.ldap:* (or set FSL_LDAP_CLIENT=0)
 
+Options of deploy and undeploy (the server must run with FSL_DEPLOY=1):
+  --url <server>      Server address (default FSL_URL or http://localhost:3000)
+  --token <token>     Deploy token (default FSL_DEPLOY_TOKEN); prefer the variable, an argument shows in process lists
+  --overwrite         deploy only: replace a flow that is already deployed
+
 Examples:
   node cli.cjs run output/priceOrder/flow.flow '{"prices":["10","20"]}'
   node cli.cjs run output/convertXML/flow.flow sample.json --trace
   node cli.cjs check output/testMime/flow.flow
+  node cli.cjs test priceOrder splitCsvLine
+  node cli.cjs deploy my.flow --overwrite
+  node cli.cjs undeploy myService --url http://localhost:3000
 `);
+}
+
+// deploy and undeploy talk to a running server.cjs; they print the server's answer and set the exit code.
+function parseRemoteOptions(args) {
+  const opts = { url: process.env.FSL_URL || 'http://localhost:3000', token: process.env.FSL_DEPLOY_TOKEN || '', overwrite: false, rest: [] };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--url' && i + 1 < args.length) opts.url = args[++i];
+    else if (args[i] === '--token' && i + 1 < args.length) opts.token = args[++i];
+    else if (args[i] === '--overwrite') opts.overwrite = true;
+    else if (args[i].startsWith('--')) throw new Error(`Unknown option: ${args[i]}`);
+    else opts.rest.push(args[i]);
+  }
+  opts.url = opts.url.replace(/\/+$/, '');
+  return opts;
+}
+
+async function remoteCall(opts, method, route, body) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  let res;
+  try {
+    res = await fetch(opts.url + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    throw new Error(`Cannot reach ${opts.url}: ${e.cause && e.cause.message ? e.cause.message : e.message}`);
+  }
+  const text = await res.text();
+  let json = {};
+  try { json = JSON.parse(text); } catch (_) { json = { error: text.slice(0, 200) }; }
+  return { status: res.status, json };
+}
+
+async function remoteDeploy(args) {
+  const opts = parseRemoteOptions(args);
+  const flowPath = opts.rest[0];
+  if (!flowPath) throw new Error('Missing flow file path. Usage: node cli.cjs deploy <file.flow> [--url <server>] [--token <token>] [--overwrite]');
+  if (!fs.existsSync(flowPath)) throw new Error(`Flow file not found: ${flowPath}`);
+  const flow = fs.readFileSync(flowPath, 'utf8');
+  try {
+    check(flow); // same parser as the server: fail before the request
+  } catch (e) {
+    throw new Error(`Parse Error:\n${e.message}`);
+  }
+  const { status, json } = await remoteCall(opts, 'POST', '/deploy', { flow, overwrite: opts.overwrite });
+  if (status !== 200) {
+    const hint = status === 409 ? ' Use --overwrite to replace it.' : '';
+    throw new Error(`Deploy failed (${status}): ${json.error || 'no error text'}${hint}`);
+  }
+  console.log(`✓ ${json.replaced ? 'Replaced' : 'Deployed'} '${json.deployed}' (${json.file}). Call it with: POST ${opts.url}${json.invoke}`);
+}
+
+async function remoteUndeploy(args) {
+  const opts = parseRemoteOptions(args);
+  const name = opts.rest[0];
+  if (!name) throw new Error('Missing service name. Usage: node cli.cjs undeploy <ServiceName> [--url <server>] [--token <token>]');
+  const { status, json } = await remoteCall(opts, 'DELETE', `/deploy/${encodeURIComponent(name)}`);
+  if (status !== 200) throw new Error(`Undeploy failed (${status}): ${json.error || 'no error text'}`);
+  console.log(`✓ Undeployed '${json.undeployed}' (${json.file})${json.folderRemoved ? ', folder removed' : ''}.`);
 }
 
 function loadJsonOrText(arg) {
@@ -102,6 +174,20 @@ function main() {
     console.log(`Supported services (${list.length} total, regex: ${hasRegex() ? 'enabled' : 'disabled'}):\n`);
     list.sort().forEach((s) => console.log(`  ${s}`));
     process.exit(0);
+  }
+
+  if (cmd === 'test') {
+    // Same runner as `node tests/flows.cjs`; it prints one line per case and exits 1 on a failure.
+    const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'tests', 'flows.cjs'), ...args.slice(1)], { stdio: 'inherit' });
+    process.exit(r.status === null ? 1 : r.status);
+  }
+
+  if (cmd === 'deploy' || cmd === 'undeploy') {
+    (cmd === 'deploy' ? remoteDeploy : remoteUndeploy)(args.slice(1)).then(
+      () => process.exit(0),
+      (e) => { console.error(`✗ ${e.message}`); process.exit(1); }
+    );
+    return;
   }
 
   if (cmd === 'check') {

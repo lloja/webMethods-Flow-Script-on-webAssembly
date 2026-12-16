@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSL API docs</title>
+<style>
+  :root { --bg:#f4f4f4; --panel:#fff; --line:#e0e0e0; --text:#161616; --muted:#525252; --blue:#0f62fe;
+          --green:#198038; --red:#da1e28; --orange:#b28600; --code:#262626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "IBM Plex Sans", system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { background:#161616; color:#fff; padding:10px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header h1 { font-size:16px; margin:0 12px 0 0; font-weight:600; }
+  header input { padding:5px 8px; border:1px solid #525252; background:#262626; color:#fff; font:inherit; min-width:200px; }
+  header a { color:#78a9ff; text-decoration:none; }
+  header button { padding:5px 12px; border:0; background:var(--blue); color:#fff; font:inherit; cursor:pointer; }
+  main { max-width:1000px; margin:0 auto; padding:16px 20px 40px; }
+  h2 { font-size:15px; margin:24px 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .intro { color:var(--muted); margin:0 0 4px; }
+  details { background:var(--panel); border:1px solid var(--line); margin:6px 0; }
+  summary { cursor:pointer; padding:8px 12px; display:flex; gap:10px; align-items:baseline; }
+  summary .path { font-family:"IBM Plex Mono", Consolas, monospace; font-weight:600; }
+  summary .desc { color:var(--muted); }
+  .m { display:inline-block; min-width:62px; text-align:center; color:#fff; font:600 12px "IBM Plex Mono", Consolas, monospace; padding:2px 6px; }
+  .m.get { background:var(--blue); } .m.post { background:var(--green); } .m.delete { background:var(--red); }
+  .body { padding:8px 14px 14px; border-top:1px solid var(--line); }
+  .body p { margin:4px 0 8px; color:var(--muted); }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 2px; }
+  .param { display:grid; grid-template-columns:160px 1fr; gap:8px; align-items:center; margin:3px 0; }
+  .param input, textarea, select { width:100%; padding:5px 8px; border:1px solid #8d8d8d; font:13px "IBM Plex Mono", Consolas, monospace; background:#fff; }
+  textarea { min-height:110px; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .row button { padding:6px 16px; border:0; background:var(--blue); color:#fff; font:inherit; cursor:pointer; }
+  .row button.alt { background:#393939; }
+  pre { margin:8px 0 0; padding:8px 10px; background:var(--code); color:#f4f4f4; overflow:auto; max-height:320px;
+        font:12px/1.45 "IBM Plex Mono", Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+  .status { font-weight:600; margin-top:10px; }
+  .ok { color:var(--green); } .bad { color:var(--red); }
+  .hint { color:var(--orange); margin-top:6px; }
+  .empty { color:var(--muted); padding:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FSL API docs</h1>
+  <input id="filter" type="search" placeholder="Filter paths" aria-label="Filter paths">
+  <input id="token" type="password" placeholder="Deploy token (optional)" aria-label="Deploy token" autocomplete="off">
+  <button id="refresh" type="button">Refresh</button>
+  <a href="/playground/">Playground</a>
+  <a href="/openapi.json">openapi.json</a>
+</header>
+<main>
+  <p class="intro" id="intro">Loading /openapi.json ...</p>
+  <div id="groups"></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var SAMPLE_FLOW = 'service hello (input { String name; } output { String name; }) { MAP; }';
+  var spec = null;
+  var token = '';
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function groupOf(path) {
+    if (path.indexOf('/invoke/') === 0) return 'Flow services';
+    if (path.indexOf('/deploy') === 0) return 'Deploy';
+    return 'Server';
+  }
+
+  // Example value for an OpenAPI schema (strings, booleans, numbers, objects, arrays).
+  function example(schema, key) {
+    if (!schema) return '';
+    if (schema.type === 'object') {
+      var o = {};
+      var props = schema.properties || {};
+      Object.keys(props).forEach(function (k) { o[k] = example(props[k], k); });
+      return o;
+    }
+    if (schema.type === 'array') return [];
+    if (schema.type === 'boolean') return false;
+    if (schema.type === 'number' || schema.type === 'integer') return 0;
+    if (key === 'flow') return SAMPLE_FLOW;
+    return '';
+  }
+
+  function bodyTypes(path, method, op) {
+    var content = op.requestBody && op.requestBody.content;
+    var types = content ? Object.keys(content) : [];
+    if (path.indexOf('/invoke/') === 0 && method === 'post') types = types.concat(['application/xml', 'text/plain']);
+    return types;
+  }
+
+  function buildUrl(path, op, inputs) {
+    var url = path;
+    var query = [];
+    (op.parameters || []).forEach(function (p) {
+      var v = inputs[p.name].value;
+      if (p['in'] === 'path') url = url.replace('{' + p.name + '}', encodeURIComponent(v));
+      else if (p['in'] === 'query' && v !== '') query.push(encodeURIComponent(p.name) + '=' + encodeURIComponent(v));
+    });
+    return query.length ? url + '?' + query.join('&') : url;
+  }
+
+  function curlFor(method, url, type, body, secured) {
+    var parts = ['curl -X ' + method.toUpperCase(), "'" + location.origin + url + "'"];
+    if (secured) parts.push("-H 'Authorization: Bearer <token>'");
+    if (type && body) {
+      parts.push("-H 'Content-Type: " + type + "'");
+      parts.push("-d '" + body.replace(/'/g, "'\\''") + "'");
+    }
+    return parts.join(' \\\n  ');
+  }
+
+  function operation(path, method, op) {
+    var d = el('details');
+    d.dataset.path = path;
+    var s = el('summary');
+    s.appendChild(el('span', 'm ' + method, method.toUpperCase()));
+    s.appendChild(el('span', 'path', path));
+    s.appendChild(el('span', 'desc', op.summary || ''));
+    d.appendChild(s);
+
+    var box = el('div', 'body');
+    if (op.description) box.appendChild(el('p', '', op.description));
+
+    var inputs = {};
+    (op.parameters || []).forEach(function (p) {
+      var row = el('div', 'param');
+      row.appendChild(el('span', '', p.name + ' (' + p['in'] + ')' + (p.required ? ' *' : '')));
+      var i = el('input');
+      i.type = 'text';
+      i.setAttribute('aria-label', p.name);
+      inputs[p.name] = i;
+      row.appendChild(i);
+      box.appendChild(row);
+    });
+
+    var types = bodyTypes(path, method, op);
+    var typeSel = null;
+    var bodyArea = null;
+    if (types.length) {
+      var lab = el('label', '', 'Request body');
+      box.appendChild(lab);
+      typeSel = el('select');
+      types.forEach(function (t) {
+        var o = el('option', '', t);
+        o.value = t;
+        typeSel.appendChild(o);
+      });
+      box.appendChild(typeSel);
+      bodyArea = el('textarea');
+      bodyArea.spellcheck = false;
+      var schema = op.requestBody && op.requestBody.content['application/json'] && op.requestBody.content['application/json'].schema;
+      bodyArea.value = JSON.stringify(example(schema), null, 2);
+      box.appendChild(bodyArea);
+      typeSel.addEventListener('change', function () {
+        if (typeSel.value === 'application/json') bodyArea.value = JSON.stringify(example(schema), null, 2);
+        else if (typeSel.value === 'application/xml') bodyArea.value = '<input></input>';
+        else bodyArea.value = '';
+      });
+    }
+
+    var secured = !!(op.security && op.security.length);
+    var curl = el('pre');
+    var status = el('div', 'status');
+    var hint = el('div', 'hint');
+    var out = el('pre');
+    out.hidden = true;
+
+    function refreshCurl() {
+      curl.textContent = curlFor(method, buildUrl(path, op, inputs), typeSel ? typeSel.value : '', bodyArea ? bodyArea.value : '', secured);
+    }
+    Object.keys(inputs).forEach(function (k) { inputs[k].addEventListener('input', refreshCurl); });
+    if (typeSel) { typeSel.addEventListener('change', refreshCurl); bodyArea.addEventListener('input', refreshCurl); }
+    refreshCurl();
+
+    var row = el('div', 'row');
+    var run = el('button', '', 'Execute');
+    run.type = 'button';
+    var copy = el('button', 'alt', 'Copy curl');
+    copy.type = 'button';
+    row.appendChild(run);
+    row.appendChild(copy);
+    box.appendChild(row);
+    box.appendChild(curl);
+    box.appendChild(status);
+    box.appendChild(hint);
+    box.appendChild(out);
+
+    copy.addEventListener('click', function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(curl.textContent);
+    });
+
+    run.addEventListener('click', function () {
+      var url = buildUrl(path, op, inputs);
+      var init = { method: method.toUpperCase(), headers: {} };
+      if (secured && token) init.headers.Authorization = 'Bearer ' + token;
+      if (typeSel && bodyArea.value !== '') {
+        init.headers['Content-Type'] = typeSel.value;
+        init.body = bodyArea.value;
+      }
+      status.className = 'status';
+      status.textContent = 'Running ...';
+      hint.textContent = '';
+      out.hidden = true;
+      fetch(url, init).then(function (res) {
+        return res.text().then(function (text) {
+          status.className = 'status ' + (res.ok ? 'ok' : 'bad');
+          status.textContent = res.status + ' ' + res.statusText + '   ' + (res.headers.get('Content-Type') || '');
+          var shown = text;
+          try { shown = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* not JSON: show as is */ }
+          out.textContent = shown;
+          out.hidden = false;
+          if (res.status === 401) hint.textContent = 'The server wants a deploy token: type it in the Token field at the top.';
+          if (res.status === 403) hint.textContent = 'Deploy is off or the request came from another origin (start the server with FSL_DEPLOY=1).';
+        });
+      }).catch(function (err) {
+        status.className = 'status bad';
+        status.textContent = 'Request failed: ' + err.message;
+      });
+    });
+
+    d.appendChild(box);
+    return d;
+  }
+
+  function render() {
+    var root = document.getElementById('groups');
+    root.textContent = '';
+    var filter = document.getElementById('filter').value.trim().toLowerCase();
+    var groups = { 'Server': [], 'Flow services': [], 'Deploy': [] };
+    Object.keys(spec.paths).forEach(function (path) {
+      if (filter && path.toLowerCase().indexOf(filter) < 0) return;
+      var ops = spec.paths[path];
+      ['get', 'post', 'delete'].forEach(function (m) {
+        if (ops[m]) groups[groupOf(path)].push(operation(path, m, ops[m]));
+      });
+    });
+    var any = false;
+    Object.keys(groups).forEach(function (g) {
+      if (!groups[g].length) return;
+      any = true;
+      root.appendChild(el('h2', '', g));
+      groups[g].forEach(function (d) { root.appendChild(d); });
+    });
+    if (!any) root.appendChild(el('div', 'empty', 'No path matches the filter.'));
+  }
+
+  function load() {
+    return fetch('/openapi.json').then(function (r) { return r.json(); }).then(function (s) {
+      spec = s;
+      document.getElementById('intro').textContent = s.info.title + ' ' + s.info.version + ' - ' + s.info.description;
+      render();
+    }).catch(function (err) {
+      document.getElementById('intro').textContent = 'Could not read /openapi.json: ' + err.message;
+    });
+  }
+
+  document.getElementById('filter').addEventListener('input', function () { if (spec) render(); });
+  document.getElementById('token').addEventListener('input', function (e) { token = e.target.value; });
+  document.getElementById('refresh').addEventListener('click', load);
+  load();
+})();
+</script>
+</body>
+</html>

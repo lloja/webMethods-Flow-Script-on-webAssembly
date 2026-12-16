@@ -28,7 +28,8 @@ publishes flows as REST endpoints, and a browser playground.
 - **Expose flows over HTTP.** Drop a flow into `output/<ServiceName>/flow.flow` and call it with
   `GET` or `POST /invoke/<ServiceName>`. An OpenAPI document is built from the flow signatures.
 - **Try flows in the playground.** A single page with a flow editor, an input box and `Run` and
-  `Check` buttons.
+  `Validate` buttons. It can also keep your own flows in the browser, download and open `.flow` files,
+  and deploy a flow to the server (see [Using the playground](#using-the-playground)).
 
 ## What it supports
 
@@ -89,9 +90,21 @@ node cli.cjs run output/priceOrder/flow.flow input.json --trace          # input
 node cli.cjs run output/priceOrder/flow.flow '{"prices":["10","20"],"taxRate":"0.21"}'   # inline JSON (see note)
 node cli.cjs check output/priceOrder/flow.flow
 node cli.cjs services
+node cli.cjs test priceOrder splitCsvLine      # run output/<name>/tests/cases.json (all flows without a name)
 ```
 
 In Windows PowerShell 5.1 the double quotes inside a single-quoted argument are lost on the way to `node`; escape them ('{\"a\":\"b\"}') or use a JSON file. PowerShell 7 and other shells pass the text as written.
+
+`deploy` and `undeploy` send a flow to a running server (`POST /deploy`, `DELETE /deploy/<ServiceName>`). The server must have been
+started with `FSL_DEPLOY=1`; when it also has `FSL_DEPLOY_TOKEN`, pass the same value in the variable (or with `--token`, which shows in
+process lists). The address comes from `--url` or `FSL_URL` (default `http://localhost:3000`). The flow is parsed locally first, and a flow
+that is already deployed needs `--overwrite`:
+
+```powershell
+$env:FSL_DEPLOY_TOKEN = 'my-token'
+node cli.cjs deploy my.flow --url http://localhost:3000 --overwrite
+node cli.cjs undeploy myService
+```
 
 Start the server and the playground from the repository root:
 
@@ -107,7 +120,86 @@ node server.cjs        # PORT env variable, default 3000
 | `POST /check` | Parses a flow and returns its name, inputs and outputs |
 | `GET /services` | Deployed flows and supported services |
 | `GET /openapi.json` | OpenAPI document built from the flow signatures |
-| `GET /health` | Status and list of endpoints |
+| `GET /docs` | Interactive API page: lists every route, fills the parameters, runs the request (with an optional deploy token) and shows a curl line; reads `/openapi.json`, no CDN |
+| `GET /health` | Status, `deployEnabled` and list of endpoints |
+| `POST /deploy` | `{"flow": "...", "overwrite": true}` writes `output/<ServiceName>/flow.flow`; off unless the server starts with `FSL_DEPLOY=1` |
+| `DELETE /deploy/<ServiceName>` | Removes `output/<ServiceName>/flow.flow` (same switch; see "Keeping your own flows") |
+
+### Using the playground
+
+1. Build once (`./build.ps1` in `fsl-wasm/`), because the page loads `fsl-wasm/pkg/web`. Then start the server
+   from the repository root with `node server.cjs`.
+2. Open `http://localhost:3000/playground/` (keep the trailing slash). The status line reads
+   `Loading WebAssembly...` and then `<n> services, regex on|off`; `Run` and `Validate` stay disabled until the
+   module has loaded.
+3. Pick one of the 8 samples in the drop-down, or paste your own flow into the **Flow** box. Choosing a sample
+   replaces both the flow and the input and clears the results.
+   The flow editor colours keywords, types, strings, comments, `$variables` and service names, and shows line
+   numbers. Click a line number to select the line. When `Run` or `Validate` hits a parse error, that line is
+   marked in red and the caret moves to the error column.
+
+4. Put the flow's input in the **Input (JSON)** box, for example `{"name": "Ada"}`. An empty box means `{}`.
+   Most values are strings; use arrays and objects for lists and documents.
+5. Press **Run** (or Ctrl+Enter). The **Output** tab shows the output fields as JSON, the run time in
+   milliseconds and any `pub.flow:debugLog` lines. A failing flow shows the error text there, in red.
+6. Press **Validate** to parse the flow without running it. It shows the service name, the declared inputs and
+   outputs, or the parse error with the offending line and a caret.
+7. Tick **Trace** before pressing `Run` to record every step. The **Trace** tab then lists each step with its
+   depth and a count (a `+` after the count means the trace was cut off). Click a step to see its pipeline
+   snapshot, and the error if the step failed.
+8. The **HTTP Response** tab shows the status code, headers and body set by `pub.flow:setResponseCode`,
+   `setResponseHeader` and the other response services. Without them it says that nothing was set.
+9. The **Tests** tab holds test cases for the flow in the editor, in the same JSON format as
+   `output/<ServiceName>/tests/cases.json`: `[{"name": "...", "input": {...}, "expectedOutput": {...}}]`, or
+   `"expectedError": "text the error message contains"` for a case that must fail. **Run tests** runs every case in
+   WebAssembly, with the `pub.cache` caches reset before each case, and lists PASS or FAIL per case with the
+   differences (`output.hello: expected "Hello, Zed", got "Hello, Bob"`; key order does not matter, types do).
+   **Add case from input** runs the flow with the current input and appends a case that expects what it returned
+   (or the error), so check it before you trust it. The tab title shows `(passed/total)` after a run. Three samples
+   come with cases.
+
+Keeping your own flows:
+
+- **Save** stores the flow, its input and its test cases in this browser (`localStorage`, key `fsl-playground-flows`). It asks
+  for a name, suggests the service name, and asks before replacing a saved flow of the same name. Saved flows
+  appear in the **My flows** group of the drop-down; choosing one loads the flow and its input. **Delete**
+  removes the selected saved flow after a confirmation. Saved flows stay in that browser profile and are not
+  shared; clearing the site data removes them. If the browser blocks storage, the page says so; use Download.
+- **Download** saves `<ServiceName>.flow`, and also `<ServiceName>.input.json` when the input is not empty
+  and not `{}`, and `<ServiceName>.tests.json` when the Tests box is not empty. **Open** loads files you pick:
+  a file named `*.tests.json`, `*.cases.json` or `cases.json` goes to the Tests box, any other `.json` file to the
+  input box and any other file to the flow box (one of each at most; a `.flow` file alone resets the input to `{}`
+  and empties the Tests box; files over 1 MB are refused). So you can open a flow together with its
+  `output/<ServiceName>/tests/cases.json`. After Open or Deploy the drop-down shows `(your flow)`.
+- A blue **modified** mark appears next to the drop-down when the flow, the input or the tests differ from the sample,
+  saved flow or file it was loaded from (or from the last Save). Loading, Opening or Saving clears it.
+- **Deploy** sends the flow to the server, which parses it and writes `output/<ServiceName>/flow.flow`, so it
+  can be called at `/invoke/<ServiceName>`. If the name exists, the page asks before replacing it. The button
+  is disabled unless the page is served by `node server.cjs` started with `FSL_DEPLOY=1`
+  (`$env:FSL_DEPLOY='1'; node server.cjs`); its tooltip says which condition is missing. The service name
+  must be letters, digits and underscores, at most 64, not starting with a digit.
+- **Undeploy** asks for confirmation and removes `output/<ServiceName>/flow.flow` for the service name in the
+  editor (`DELETE /deploy/<ServiceName>`). Only `flow.flow` goes: a `tests/` folder next to it stays, and the
+  folder is removed only when it is empty. It also removes the example flows that ship in `output/` (they are
+  in Git, so `git restore output` brings them back).
+
+Security of `FSL_DEPLOY=1`: any client that can reach the port can add, replace or remove a flow, and a flow can
+call the `pub.client` services (HTTP, SMTP, FTP, LDAP) from the server machine. The server refuses a deploy or
+undeploy request whose `Origin` is another site, so a web page elsewhere cannot use your browser to do it.
+To require a password as well, start the server with `FSL_DEPLOY_TOKEN` set (for example
+`$env:FSL_DEPLOY='1'; $env:FSL_DEPLOY_TOKEN='a-long-random-text'; node server.cjs`). Deploy and undeploy then need the
+header `Authorization: Bearer <token>`; the answer is `401` without it, and `/health` shows `deployTokenRequired`.
+The playground asks for the token after the first `401`, keeps it only in the memory of the page (not in
+`localStorage`) and sends it from then on. The token is a shared secret sent in clear text unless you put HTTPS in
+front of the server, so it does not replace a network you control. The flow routes (`/run`, `/invoke`, `/check`)
+are not protected by it. Leave deploy off in the Docker image unless you need it.
+
+The page runs the WebAssembly module in the browser, so the services that need a Node host
+(`pub.client:http`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp:*`, `pub.client.ldap:*` and the OAuth
+service) fail there. Run those flows with `node server.cjs` (`/invoke/<ServiceName>`) or `cli.cjs`. The services that live
+inside the module work as usual. The page is
+[`playground/index.html`](playground/index.html); to add a sample, add a `script.sample` block there, because
+`node tests/smoke.cjs` runs every sample.
 
 ### HTTP client (`pub.client:http`)
 
@@ -177,6 +269,7 @@ container described in the test); otherwise it prints `skipped`.
 
 A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the built `pkg/`; run
 `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
+Deploy from the playground is off in the image. To turn it on add `-e FSL_DEPLOY=1`; a flow deployed that way is written inside the container and is lost when the container is removed, so mount a folder over `/app/output` (`-v ./output:/app/output`) to keep it. The `/deploy` route has no authentication unless you set `FSL_DEPLOY_TOKEN`, so publish the port only to a machine you control.
 
 ## Repository layout
 
@@ -290,8 +383,8 @@ need only a few replacements, and how many are bound to the platform.
 
 - [`fsl-wasm/README.md`](fsl-wasm/README.md): API, build options, trace mode, server routes, layout of the crate.
 - [`fsl-wasm/docs/supported-subset.md`](fsl-wasm/docs/supported-subset.md): the supported subset, its sources and assumptions.
+- [`playground/index.html`](playground/index.html): the playground page; the steps in "Using the playground" were taken from its markup and script.
+- [`server.cjs`](server.cjs) and [`tests/http-test.cjs`](tests/http-test.cjs): the `POST /deploy`, `DELETE /deploy/<ServiceName>` and `FSL_DEPLOY_TOKEN` rules (limits, status codes, `FSL_DEPLOY`) were taken from the code. The playground save, download, open and deploy behaviour was tested in headless Edge; no external source was used.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
 - `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 238 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.
-ws with Rust (stable, MSVC) and Node.js v24.
-s v24.

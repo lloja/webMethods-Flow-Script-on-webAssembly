@@ -251,12 +251,14 @@ test('pub.xml and pub.json convert XML to JSON in WebAssembly', () => {
   assert.deepEqual(JSON.parse(r.output.output), { root: { greeting: 'Hello WebAssembly' } });
 });
 
+const playgroundHtml = fs.readFileSync(path.join(__dirname, '../../playground/index.html'), 'utf8');
+const sampleRe = /<script type="text\/plain" class="sample" data-name="([^"]+)" data-input='([^']+)'(?: data-tests='([^']+)')?>([\s\S]*?)<\/script>/g;
+
 test('every playground sample parses and runs', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../../playground/index.html'), 'utf8');
-  const samples = [...html.matchAll(/<script type="text\/plain" class="sample" data-name="([^"]+)" data-input='([^']+)'>([\s\S]*?)<\/script>/g)];
+  const samples = [...playgroundHtml.matchAll(sampleRe)];
   assert.equal(samples.length, 8);
   configureCaches('{"default": ["sessionCache"]}');
-  for (const [, name, input, source] of samples) {
+  for (const [, name, input, , source] of samples) {
     const r = JSON.parse(run(source, JSON.stringify(JSON.parse(input))));
     assert.ok(Object.keys(r.output).length > 0, `${name} produced no output`);
     for (const [key, value] of Object.entries(r.output)) {
@@ -265,6 +267,90 @@ test('every playground sample parses and runs', () => {
     if (name.startsWith('MIME')) assert.match(r.output.envelope, /Hello from WebAssembly MIME!/);
   }
   resetCaches();
+});
+
+// The Tests tab of the playground: its comparison code is the block between <test-runner> markers in the page.
+const { runCases, diffValues } = new Function(
+  /<test-runner>([\s\S]*?)\/\/ <\/test-runner>/.exec(playgroundHtml)[1] + '\nreturn { runCases, diffValues };')();
+
+test('the playground test runner passes the sample tests and reports failures like tests/flows.cjs', () => {
+  const samples = [...playgroundHtml.matchAll(sampleRe)].filter((m) => m[3]);
+  assert.equal(samples.length, 3);
+  for (const [, name, , tests, source] of samples) {
+    const results = runCases((i) => run(source, i), JSON.parse(tests));
+    assert.ok(results.length >= 2, name);
+    for (const r of results) assert.ok(r.ok, `${name}: ${r.name}: ${r.lines.join(' | ')}`);
+  }
+
+  const src = 'service s (input { String a; } output { String x; }) { MAP { copy a -> x; } }';
+  const go = (cases) => runCases((i) => run(src, i), cases);
+  const [pass, wrongValue, extra, missing, noKey, err, nothing, order] = go([
+    { name: 'p', input: { a: '1' }, expectedOutput: { x: '1' } },
+    { name: 'w', input: { a: '1' }, expectedOutput: { x: '2' } },
+    { input: { a: '1' }, expectedOutput: {} },
+    { name: 'm', input: { a: '1' }, expectedOutput: { x: '1', y: '2' } },
+    { name: 'type', input: { a: '1' }, expectedOutput: { x: 1 } },
+    { name: 'e', input: { a: '1' }, expectedError: 'boom' },
+    { name: 'n', input: {} },
+    { name: 'o', input: { a: '1' }, expectedOutput: { x: '1' } },
+  ]);
+  assert.equal(pass.ok, true);
+  assert.deepEqual([wrongValue.ok, wrongValue.lines], [false, ['output.x: expected "2", got "1"']]);
+  assert.deepEqual([extra.name, extra.ok, extra.lines], ['case 3', false, ['output.x: not expected, got "1"']]);
+  assert.deepEqual(missing.lines, ['output.y: expected "2", but it is missing']);
+  assert.deepEqual(noKey.lines, ['output.x: expected 1, got "1"']);
+  assert.match(err.lines[0], /Expected an error containing "boom", but the flow succeeded/);
+  assert.match(nothing.lines[0], /neither "expectedOutput" nor "expectedError"/);
+  assert.equal(order.ok, true);
+
+  const bad = runCases((i) => run('service s () { INVOKE pub.math:noSuch { } }', i), [
+    { name: 'wrong text', expectedError: 'zzz' },
+    { name: 'right text', expectedError: 'noSuch' },
+    { name: 'unexpected', expectedOutput: {} },
+  ]);
+  assert.deepEqual(bad.map((r) => r.ok), [false, true, false]);
+  assert.match(bad[0].lines[0], /does not contain "zzz"/);
+  assert.match(bad[2].lines[0], /^Unexpected error: /);
+
+  assert.throws(() => runCases(() => '{}', { not: 'an array' }), /JSON array/);
+  const diffs = [];
+  diffValues({ list: [1, 2, 3], o: { a: 1 } }, { list: [1, 5], o: [] }, 'output', diffs);
+  assert.deepEqual(diffs, ['output.list[1]: expected 2, got 5', 'output.list[2]: expected 3, but it is missing', 'output.o: expected {"a":1}, got []']);
+  let resets = 0;
+  runCases((i) => run(src, i), [{ input: { a: 'x' }, expectedOutput: { x: 'x' } }, { input: { a: 'y' }, expectedOutput: { x: 'y' } }], () => { resets += 1; });
+  assert.equal(resets, 2);
+});
+
+// The flow editor of the playground: highlighting code is the block between <fsl-highlight> markers.
+const { highlightFsl, fslErrorPosition, fslOffset } = new Function(
+  /<fsl-highlight>([\s\S]*?)\/\/ <\/fsl-highlight>/.exec(playgroundHtml)[1] + '\nreturn { highlightFsl, fslErrorPosition, fslOffset };')();
+
+test('the playground highlighter keeps the text, marks the tokens and reads parse error positions', () => {
+  const text = (html) => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const span = (cls, s) => `<span class="${cls}">${s}</span>`;
+  assert.equal(highlightFsl(''), '\n');
+  assert.equal(
+    highlightFsl('MAP { copy a -> $x; set n = "q\\"<"; } // c <b>\nString `xml` 12 pub.math:addInts'),
+    `${span('tk-kw', 'MAP')} { ${span('tk-kw', 'copy')} a -&gt; ${span('tk-var', '$x')}; ${span('tk-kw', 'set')} n = `
+      + `${span('tk-str', '"q\\"&lt;"')}; } ${span('tk-cm', '// c &lt;b&gt;')}\n${span('tk-type', 'String')} `
+      + `${span('tk-str', '`xml`')} ${span('tk-num', '12')} ${span('tk-svc', 'pub.math:addInts')}\n`);
+  // block comment, unterminated string and unterminated block comment run to the end; a word that merely contains a keyword stays plain
+  assert.equal(highlightFsl('/* a\nb */ x'), `${span('tk-cm', '/* a\nb */')} x\n`);
+  assert.equal(highlightFsl('"open'), `${span('tk-str', '"open')}\n`);
+  assert.equal(highlightFsl('/* open'), `${span('tk-cm', '/* open')}\n`);
+  assert.equal(highlightFsl('mapping copyright settle'), 'mapping copyright settle\n');
+  // the text of every sample survives, and so does a long unusual one
+  for (const m of playgroundHtml.matchAll(sampleRe)) assert.equal(text(highlightFsl(m[4])), m[4] + '\n');
+  const odd = '<&>\u00e9\t"\\`$ // /* \u2603 */';
+  assert.equal(text(highlightFsl(odd)), odd + '\n');
+  assert.equal(highlightFsl('a'.repeat(300001)), 'a'.repeat(300001) + '\n');
+  // parse error position: the real message of the parser
+  let message = '';
+  try { check('service a (input { String x; } output { String y; }) {\n  MAP {\n    copy x -> ;\n  }\n}'); } catch (e) { message = e.message; }
+  assert.deepEqual(fslErrorPosition(message), { line: 3, col: 15 });
+  assert.equal(fslErrorPosition('FlowException: boom'), null);
+  const src = 'ab\ncde\n\nf';
+  assert.deepEqual([[1, 1], [1, 2], [1, 9], [2, 3], [3, 1], [4, 1], [4, 5], [9, 1]].map(([l, c]) => fslOffset(src, l, c)), [0, 1, 2, 5, 7, 8, 9, 9]);
 });
 
 test('the pub.flow response services come back as "response" in the run result', () => {

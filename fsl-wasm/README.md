@@ -91,9 +91,9 @@ for `RunResult::trace`.
 cargo test --lib        # 261 unit tests
 cargo test --test examples  # 56 integration tests
 ./build.ps1             # then:
-node tests/smoke.cjs    # 21 checks against the compiled .wasm (run from fsl-wasm/)
+node tests/smoke.cjs    # 22 checks against the compiled .wasm (run from fsl-wasm/)
 node tests/cli-test.cjs   # tests cli.cjs (run from the repo root)
-node tests/http-test.cjs  # 8 checks against server.cjs (run from the repo root)
+node tests/http-test.cjs  # 11 checks against server.cjs (run from the repo root)
 node tests/flows.cjs      # cases of output/<ServiceName>/tests/cases.json (run from the repo root)
 node tests/http-client-test.cjs  # 15 checks of pub.client:http and the OAuth service against a local echo server (repo root)
 node tests/smtp-client-test.cjs  # 10 checks of pub.client:smtp against a fake SMTP server (repo root)
@@ -119,12 +119,16 @@ with `-- --nocapture` and read the last `fuzzing` or `case` line to find the cul
 
 `node server.cjs` (from the repo root, after `./build.ps1`) serves a browser page at
 `http://localhost:3000/playground/`. It loads `pkg/web`, includes eight sample flows, a flow editor,
-an input box, an interactive step tracer, HTTP response viewer, and `Run` (Ctrl+Enter) and `Check` buttons.
-The page is `playground/index.html`; the smoke test runs every sample in it, so
-a sample that stops working fails `node tests/smoke.cjs`.
+an input box, an interactive step tracer, HTTP response viewer, a Tests tab (cases in the format of
+`tests/cases.json`, run in WebAssembly with a PASS/FAIL table and diffs), and `Run` (Ctrl+Enter) and `Validate` buttons.
+It also has `Save` / `Delete` (flows kept in the browser's `localStorage`), `Download` / `Open` (`.flow`,
+`.input.json` and `.tests.json` files) and `Deploy` (enabled only when the server runs with `FSL_DEPLOY=1`).
+The page is `playground/index.html`; the smoke test runs every sample in it and the sample test cases, and runs the
+comparison code of the Tests tab (the `<test-runner>` block of the page), so a sample or the runner that stops
+working fails `node tests/smoke.cjs`.
 
 A standalone CLI runner is available via `cli.cjs` (`--no-http` or `FSL_HTTP_CLIENT=0` disables `pub.client:http`; `--no-smtp` or `FSL_SMTP_CLIENT=0` disables `pub.client:smtp`; `--no-ftp` / `FSL_FTP_CLIENT=0` and `--no-ldap` / `FSL_LDAP_CLIENT=0` disable the FTP and LDAP services):
-`node cli.cjs run <flow.flow> [input.json] [--trace]`, `node cli.cjs check <flow.flow>`, and `node cli.cjs services`.
+`node cli.cjs run <flow.flow> [input.json] [--trace]`, `node cli.cjs check <flow.flow>`, `node cli.cjs services`, `node cli.cjs test [ServiceName ...]` (runs `output/<name>/tests/cases.json`), and `node cli.cjs deploy <flow.flow> [--url] [--token] [--overwrite]` / `undeploy <ServiceName>` for a server started with `FSL_DEPLOY=1` (token from `FSL_DEPLOY_TOKEN`).
 
 ## Server
 
@@ -133,13 +137,25 @@ folder is read on every request, so a new flow needs no restart.
 
 | Route | Purpose |
 |---|---|
-| `GET /health` | Status and list of endpoints |
+| `GET /health` | Status, `deployEnabled`, `deployTokenRequired` and list of endpoints |
+| `POST /deploy` | `{"flow": "...", "overwrite": true}` writes `output/<ServiceName>/flow.flow`; off unless `FSL_DEPLOY=1` |
+| `DELETE /deploy/<ServiceName>` | Removes `output/<ServiceName>/flow.flow` (same switch) |
 | `GET /services` | Deployed flows and supported `pub.*` services |
 | `GET /openapi.json` | OpenAPI document built from the flow signatures |
+| `GET /docs` | Interactive API page (`playground/docs.html`): try every route from the browser; reads `/openapi.json`, no CDN |
 | `POST /check` | `{"flow": "..."}` parses a flow and returns its name, inputs and outputs |
 | `POST /run` | `{"flow": "...", "input": {...}}` runs FSL source |
 | `GET` / `POST /invoke/<ServiceName>` | Runs a deployed flow (query string or JSON body; raw XML goes to `xml`) |
 | `GET /playground/` | The browser page |
+
+`POST /deploy` and `DELETE /deploy/<ServiceName>` are off unless the server starts with `FSL_DEPLOY=1`.
+Deploy parses the flow, accepts names of letters, digits and underscores (at most 64), answers 409 when the flow
+exists (unless `"overwrite": true`), refuses a request whose `Origin` differs from `Host` (403), limits the body
+to 1 MB (413) and writes the file atomically. Undeploy removes `output/<ServiceName>/flow.flow` (keeping any `tests/`
+subfolder, and removing the service folder only when empty).
+When `FSL_DEPLOY_TOKEN` is set, both endpoints require `Authorization: Bearer <token>` (401 otherwise).
+Without a token, it has no authentication: any client that can reach the port can add or remove flows.
+Details: "Keeping your own flows" in the root `README.md`.
 
 `pub.client:http` is enabled by default in Node via `http-client.cjs` (disable with `FSL_HTTP_CLIENT=0`
 or `cli.cjs --no-http`). Each request runs in a child Node process, so the server waits while a call runs
@@ -153,6 +169,7 @@ The FTP services (`src/ftp.rs`, host `ftp-client.cjs`) and the LDAP services (`s
 
 A `Dockerfile` (Node 22 Alpine) copies the server, playground, `output/` and the built `pkg/`;
 run `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
+`POST /deploy` is off in the image; start it with `-e FSL_DEPLOY=1` (and mount a folder over `/app/output` to keep deployed flows). Checked with Podman on 2026-12-16: 403 without the variable, a deploy and an `/invoke` call with it.
 
 ## Generating flows for this runtime
 
@@ -205,4 +222,4 @@ Flows from other versions will likely work for the common subset, but have not b
 - `.bob/skills/wm-integration-skills/skills/flow/examples/**`: the example flows used as tests.
 - `.bob/skills/wm-integration-skills/skills/common/service-catalogs/wm-service-catalog/*.yaml` (lookup in `_index.yaml`): service signatures.
 - `wasm-bindgen` 0.2.130 release (`wasm-bindgen-0.2.130-x86_64-pc-windows-msvc.tar.gz`, from the project's GitHub releases): the CLI used to generate the JavaScript bindings.
-- The build and test commands in this file were run on Windows with Rust 1.100.1 (stable, MSVC) and Node v24.18.0. The `pkg/web` package was also loaded and run in headless Microsoft Edge through the playground (all four samples, plus `Check` on a bad flow).
+- The build and test commands in this file were run on Windows with Rust 1.100.1 (stable, MSVC) and Node v24.18.0. The `pkg/web` package was also loaded and run in headless Microsoft Edge through the playground (all four samples, plus the check button, then labelled `Check`, on a bad flow).

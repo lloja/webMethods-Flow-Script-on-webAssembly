@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const server = require('../server.cjs');
 
 const TEST_PORT = 3333;
@@ -127,6 +129,154 @@ server.listen(TEST_PORT, async () => {
     assert.equal(await replaced.text(), 'hello');
     assert.equal((await call('3')).status, 500);
     console.log('ok - setResponseCode, setResponseHeader and setHTTPResponse shape the HTTP reply');
+
+    // Test 7: POST /deploy (the playground's Deploy button) is off by default and writes output/<name>/flow.flow
+    const base = `http://localhost:${TEST_PORT}`;
+    const deploy = (body, headers = {}) => fetch(`${base}/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body)
+    });
+    const flowOf = name => `service ${name} (input { String a; } output { String b; }) { MAP { copy a -> b; } }`;
+    const testDir = path.join(__dirname, '..', 'output', 'zzDeployTest');
+    try {
+      delete process.env.FSL_DEPLOY;
+      assert.equal((await fetch(`${base}/health`).then(r => r.json())).deployEnabled, false);
+      const off = await deploy({ flow: flowOf('zzDeployTest') });
+      assert.equal(off.status, 403);
+      assert.match((await off.json()).error, /FSL_DEPLOY=1/);
+      assert.equal(fs.existsSync(testDir), false);
+
+      process.env.FSL_DEPLOY = '1';
+      assert.equal((await fetch(`${base}/health`).then(r => r.json())).deployEnabled, true);
+      const ok = await deploy({ flow: flowOf('zzDeployTest') });
+      assert.equal(ok.status, 200);
+      const done = await ok.json();
+      assert.deepEqual(done, {
+        deployed: 'zzDeployTest', file: 'output/zzDeployTest/flow.flow', invoke: '/invoke/zzDeployTest', replaced: false
+      });
+      assert.equal(fs.readFileSync(path.join(testDir, 'flow.flow'), 'utf8'), flowOf('zzDeployTest'));
+      assert.equal(fs.existsSync(path.join(testDir, 'flow.flow.tmp')), false);
+      assert.deepEqual(await invoke('zzDeployTest', { a: 'hi' }), { b: 'hi' });
+      assert.ok((await fetch(`${base}/services`).then(r => r.json())).deployedFlowServices.includes('zzDeployTest'));
+
+      const again = await deploy({ flow: flowOf('zzDeployTest') });
+      assert.equal(again.status, 409);
+      assert.equal((await again.json()).exists, true);
+      const changed = `service zzDeployTest (input { String a; } output { String c; }) { MAP { copy a -> c; } }`;
+      const over = await deploy({ flow: changed, overwrite: true });
+      assert.equal(over.status, 200);
+      assert.equal((await over.json()).replaced, true);
+      assert.deepEqual(await invoke('zzDeployTest', { a: 'x' }), { c: 'x' });
+
+      const syntax = await deploy({ flow: 'service broken (' });
+      assert.equal(syntax.status, 400);
+      assert.ok((await syntax.json()).error);
+      assert.equal((await deploy({ flow: '   ' })).status, 400);
+      assert.equal((await deploy('not json')).status, 400);
+      assert.equal((await deploy({ flow: flowOf('a'.repeat(65)) })).status, 400);
+      assert.equal((await deploy({ flow: flowOf('zzDeployTest') + ' '.repeat(1024 * 1024) })).status, 413);
+      assert.equal((await deploy({ flow: flowOf('zzDeployTest'), overwrite: 'yes' })).status, 409);
+
+      const foreign = await deploy({ flow: flowOf('zzDeployOther'), overwrite: true }, { Origin: 'http://evil.example' });
+      assert.equal(foreign.status, 403);
+      assert.equal(fs.existsSync(path.join(__dirname, '..', 'output', 'zzDeployOther')), false);
+      const own = await deploy({ flow: flowOf('zzDeployTest'), overwrite: true }, { Origin: `http://localhost:${TEST_PORT}` });
+      assert.equal(own.status, 200);
+      console.log('ok - POST /deploy is off by default, writes the flow, refuses overwrite, bad input and other origins');
+    } finally {
+      delete process.env.FSL_DEPLOY;
+      fs.rmSync(testDir, { recursive: true, force: true });
+    }
+
+    // Test 8: DELETE /deploy/<name> removes flow.flow (and the folder when nothing else is in it)
+    const undeploy = (name, headers = {}) => fetch(`${base}/deploy/${name}`, { method: 'DELETE', headers });
+    const undeployDir = path.join(__dirname, '..', 'output', 'zzUndeployTest');
+    try {
+      delete process.env.FSL_DEPLOY;
+      fs.mkdirSync(path.join(undeployDir, 'tests'), { recursive: true });
+      fs.writeFileSync(path.join(undeployDir, 'flow.flow'), flowOf('zzUndeployTest'));
+      fs.writeFileSync(path.join(undeployDir, 'tests', 'cases.json'), '[]');
+      const off = await undeploy('zzUndeployTest');
+      assert.equal(off.status, 403);
+      assert.equal(fs.existsSync(path.join(undeployDir, 'flow.flow')), true);
+
+      process.env.FSL_DEPLOY = '1';
+      assert.equal((await undeploy('zzUndeployTest', { Origin: 'http://evil.example' })).status, 403);
+      assert.equal(fs.existsSync(path.join(undeployDir, 'flow.flow')), true);
+      assert.equal((await undeploy('..%2Fserver')).status, 400);
+      assert.equal((await undeploy('bad%20name')).status, 400);
+      assert.equal((await undeploy('zzNotDeployed')).status, 404);
+
+      const kept = await undeploy('zzUndeployTest');
+      assert.equal(kept.status, 200);
+      assert.deepEqual(await kept.json(), { undeployed: 'zzUndeployTest', file: 'output/zzUndeployTest/flow.flow', folderRemoved: false });
+      assert.equal(fs.existsSync(path.join(undeployDir, 'flow.flow')), false);
+      assert.equal(fs.existsSync(path.join(undeployDir, 'tests', 'cases.json')), true);
+      assert.equal((await fetch(`${base}/invoke/zzUndeployTest`, { method: 'POST', body: '{}' })).status, 404);
+      assert.equal((await undeploy('zzUndeployTest')).status, 404);
+
+      // A flow deployed through /deploy leaves no folder behind
+      assert.equal((await deploy({ flow: flowOf('zzUndeployTwo') })).status, 200);
+      const gone = await undeploy('zzUndeployTwo');
+      assert.deepEqual(await gone.json(), { undeployed: 'zzUndeployTwo', file: 'output/zzUndeployTwo/flow.flow', folderRemoved: true });
+      assert.equal(fs.existsSync(path.join(__dirname, '..', 'output', 'zzUndeployTwo')), false);
+      console.log('ok - DELETE /deploy/<name> is off by default, refuses other origins and bad names, keeps tests/, removes the folder when empty');
+    } finally {
+      delete process.env.FSL_DEPLOY;
+      fs.rmSync(undeployDir, { recursive: true, force: true });
+      fs.rmSync(path.join(__dirname, '..', 'output', 'zzUndeployTwo'), { recursive: true, force: true });
+    }
+
+    // Test 9: FSL_DEPLOY_TOKEN makes deploy and undeploy need "Authorization: Bearer <token>"
+    const tokenDir = path.join(__dirname, '..', 'output', 'zzTokenTest');
+    try {
+      process.env.FSL_DEPLOY = '1';
+      assert.equal((await fetch(`${base}/health`).then(r => r.json())).deployTokenRequired, false);
+      process.env.FSL_DEPLOY_TOKEN = 's3cret-Token';
+      assert.equal((await fetch(`${base}/health`).then(r => r.json())).deployTokenRequired, true);
+      const bearer = t => ({ Authorization: `Bearer ${t}` });
+      const none = await deploy({ flow: flowOf('zzTokenTest') });
+      assert.equal(none.status, 401);
+      assert.match(none.headers.get('www-authenticate'), /^Bearer/);
+      assert.doesNotMatch(JSON.stringify(await none.json()), /s3cret/);
+      assert.equal((await deploy({ flow: flowOf('zzTokenTest') }, bearer('wrong'))).status, 401);
+      assert.equal((await deploy({ flow: flowOf('zzTokenTest') }, bearer('s3cret-Token-and-more'))).status, 401);
+      assert.equal((await deploy({ flow: flowOf('zzTokenTest') }, { Authorization: 'Basic czNjcmV0LVRva2Vu' })).status, 401);
+      assert.equal(fs.existsSync(tokenDir), false);
+      assert.equal((await deploy({ flow: flowOf('zzTokenTest') }, bearer('s3cret-Token'))).status, 200);
+      assert.equal((await undeploy('zzTokenTest')).status, 401);
+      assert.equal(fs.existsSync(path.join(tokenDir, 'flow.flow')), true);
+      assert.equal((await undeploy('zzTokenTest', bearer('s3cret-Token'))).status, 200);
+      // an origin that does not match is still refused first
+      assert.equal((await deploy({ flow: flowOf('zzTokenTest') }, { ...bearer('s3cret-Token'), Origin: 'http://evil.example' })).status, 403);
+      // the token does not protect the flow routes
+      assert.equal((await fetch(`${base}/check`, { method: 'POST', body: JSON.stringify({ flow: flowOf('x') }) })).status, 200);
+      console.log('ok - FSL_DEPLOY_TOKEN: deploy and undeploy need the bearer token (401 otherwise); /health tells');
+    } finally {
+      delete process.env.FSL_DEPLOY;
+      delete process.env.FSL_DEPLOY_TOKEN;
+      fs.rmSync(tokenDir, { recursive: true, force: true });
+    }
+
+    // Test 10: GET /docs serves the interactive API page, which reads /openapi.json
+    {
+      const docsRes = await fetch(`${base}/docs`);
+      assert.equal(docsRes.status, 200);
+      assert.match(docsRes.headers.get('content-type'), /^text\/html/);
+      const html = await docsRes.text();
+      assert.match(html, /FSL API docs/);
+      assert.match(html, /\/openapi\.json/);
+      assert.doesNotMatch(html, /<script[^>]+src=["']https?:/i);
+      assert.equal((await fetch(`${base}/docs/`)).status, 200);
+      const api = await fetch(`${base}/openapi.json`).then(r => r.json());
+      assert.ok(api.paths['/deploy'].post);
+      assert.ok(api.paths['/deploy/{serviceName}'].delete);
+      assert.equal(api.components.securitySchemes.bearerAuth.scheme, 'bearer');
+      assert.equal((await fetch(`${base}/health`).then(r => r.json())).endpoints.docs, 'GET /docs');
+      console.log('ok - GET /docs serves the API page (no external script); /openapi.json lists deploy and undeploy');
+    }
+
 
     console.log('\nAll HTTP invocation tests passed successfully!');
   } catch (err) {

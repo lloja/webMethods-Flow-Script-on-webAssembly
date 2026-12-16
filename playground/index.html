@@ -13,18 +13,34 @@
     --accent: #0f62fe;
     --bg-alt: #f4f4f4;
     --text-muted: #6f6f6f;
+    --tk-kw: #8a3ffc;
+    --tk-type: #007d79;
+    --tk-str: #198038;
+    --tk-cm: #6f6f6f;
+    --tk-var: #d02670;
+    --tk-svc: #0043ce;
+    --tk-num: #8e6a00;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg-alt: #262626;
       --text-muted: #8d8d8d;
+      --tk-kw: #be95ff;
+      --tk-type: #3ddbd9;
+      --tk-str: #42be65;
+      --tk-cm: #8d8d8d;
+      --tk-var: #ff7eb6;
+      --tk-svc: #78a9ff;
+      --tk-num: #f1c21b;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.4 system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid var(--bd); }
   header h1 { font-size: 1rem; margin: 0 1rem 0 0; }
-  header .controls { display: flex; gap: .5rem; align-items: center; }
+  header .controls { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  header .controls .sep { width: 1px; align-self: stretch; background: var(--bd); }
+  #modified { font-size: 12px; color: var(--accent); white-space: nowrap; }
   header .info { margin-left: auto; opacity: .8; font-size: 13px; }
   button, select { font: inherit; padding: .3rem .8rem; border-radius: 4px; border: 1px solid var(--bd); background: transparent; color: inherit; cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -43,6 +59,26 @@
   textarea, pre, .panel-view { flex: 1; margin: 0; padding: .5rem; border: 1px solid var(--bd); border-radius: 4px;
     font: 13px/1.45 ui-monospace, Consolas, monospace; background: transparent; color: inherit; resize: none; overflow: auto; min-height: 0; }
   pre { white-space: pre-wrap; word-break: break-word; }
+  /* Flow editor: a transparent textarea over a highlighted copy of its text, with a line-number gutter.
+     Both layers must keep the same font, padding, wrapping and scroll position. */
+  .editor { flex: 1; position: relative; min-height: 12rem; border: 1px solid var(--bd); border-radius: 4px; overflow: hidden; }
+  .editor .gutter { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; margin: 0; border: 0; border-right: 1px solid var(--bd); border-radius: 0; overflow: hidden;
+    text-align: right; white-space: pre; word-break: normal; padding: .5rem .45rem 24px; min-height: 0;
+    color: var(--text-muted); background: var(--bg-alt); user-select: none; cursor: pointer; }
+  .editor .gutter .gerr { color: #fff; background: var(--err); border-radius: 2px; padding: 0 .25rem; margin: 0 -.25rem; }
+  .editor .code { position: absolute; top: 0; bottom: 0; right: 0; left: var(--gw, 3rem); }
+  .editor .hl, .editor textarea { position: absolute; inset: 0; margin: 0; border: 0; border-radius: 0;
+    padding: .5rem; white-space: pre; word-break: normal; overflow-wrap: normal; tab-size: 8; }
+  .editor .hl { overflow: hidden; pointer-events: none; padding: .5rem 24px 24px .5rem; }
+  .editor textarea { overflow: auto; color: transparent; caret-color: CanvasText; z-index: 1; }
+  .editor textarea::selection { background: #0f62fe55; }
+  .tk-kw { color: var(--tk-kw); font-weight: 600; }
+  .tk-type { color: var(--tk-type); }
+  .tk-str { color: var(--tk-str); }
+  .tk-cm { color: var(--tk-cm); font-style: italic; }
+  .tk-var { color: var(--tk-var); }
+  .tk-svc { color: var(--tk-svc); }
+  .tk-num { color: var(--tk-num); }
   .panel-view { display: none; }
   .panel-view.active { display: flex; flex-direction: column; }
   .trace-list { display: flex; flex-direction: column; gap: .35rem; }
@@ -57,12 +93,25 @@
   .resp-status.error { color: var(--err); }
   .resp-headers { font-size: 12px; border-left: 2px solid var(--accent); padding-left: .5rem; }
   .resp-body { margin-top: .3rem; font-size: 12px; }
+  .tests-bar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  #tests-summary { font-weight: 600; }
+  #tests { flex: 0 0 9rem; }
+  #tests-results { flex: 0 0 auto; display: flex; flex-direction: column; gap: .3rem; }
+  .test-row { padding: .3rem .5rem; border: 1px solid var(--bd); border-radius: 4px; background: var(--bg-alt); }
+  .test-head { display: flex; gap: .5rem; align-items: baseline; font-size: 13px; }
+  .test-head .test-ms { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+  .test-pass { color: var(--ok); font-weight: 700; }
+  .test-fail { color: var(--err); font-weight: 700; }
+  .test-lines { margin: .25rem 0 0; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
   .error { color: var(--err); }
   .ok { color: var(--ok); }
   @media (max-width: 800px) {
-    main { grid-template-columns: 1fr; grid-template-rows: none; }
+    body { height: auto; min-height: 100vh; }
+    main { flex: none; grid-template-columns: 1fr; grid-template-rows: none; }
+    .editor { flex: none; height: 18rem; }
     section.flow { grid-row: auto; }
     textarea, pre, .panel-view { min-height: 12rem; }
+    .editor .gutter, .editor .hl, .editor textarea { min-height: 0; }
   }
 </style>
 </head>
@@ -70,19 +119,34 @@
 <header>
   <h1>FSL WebAssembly playground</h1>
   <div class="controls">
-    <select id="sample" aria-label="Sample flow"></select>
+    <select id="sample" aria-label="Sample or saved flow"></select>
+    <span id="modified" hidden title="The flow or the input differs from the sample, saved flow or file it was loaded from">&#9679; modified</span>
     <button id="run" disabled title="Ctrl+Enter">Run</button>
-    <button id="check" disabled>Check</button>
+    <button id="check" disabled>Validate</button>
     <label class="toggle-label" title="Enable execution step tracing">
       <input type="checkbox" id="trace-toggle"> Trace
     </label>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="save" title="Keep this flow and its input in this browser">Save</button>
+    <button id="delete" disabled title="Remove the selected saved flow from this browser">Delete</button>
+    <button id="download" title="Download the flow as a .flow file (and the input as .input.json)">Download</button>
+    <button id="open" title="Load a .flow file and an optional .json input file">Open</button>
+    <button id="deploy" disabled title="Checking whether the server accepts deploys...">Deploy</button>
+    <button id="undeploy" disabled title="Checking whether the server accepts deploys...">Undeploy</button>
+    <input type="file" id="file" multiple accept=".flow,.json,.txt" hidden>
   </div>
   <span class="info" id="info">Loading WebAssembly...</span>
 </header>
 <main>
   <section class="flow">
     <div class="section-header"><label for="flow">Flow (.flow source)</label></div>
-    <textarea id="flow" spellcheck="false"></textarea>
+    <div class="editor">
+      <pre class="gutter" id="flow-gutter" aria-hidden="true" title="Click a line number to select the line"></pre>
+      <div class="code">
+        <pre class="hl" id="flow-hl" aria-hidden="true"></pre>
+        <textarea id="flow" spellcheck="false" wrap="off"></textarea>
+      </div>
+    </div>
   </section>
   <section>
     <div class="section-header"><label for="input">Input (JSON)</label></div>
@@ -95,15 +159,26 @@
         <button type="button" class="tab-btn active" data-tab="result-view">Output</button>
         <button type="button" class="tab-btn" data-tab="trace-view" id="tab-trace">Trace <span class="badge" id="trace-count"></span></button>
         <button type="button" class="tab-btn" data-tab="response-view" id="tab-response">HTTP Response</button>
+        <button type="button" class="tab-btn" data-tab="tests-view" id="tab-tests">Tests <span class="badge" id="tests-count"></span></button>
       </div>
     </div>
     <pre id="result-view" class="panel-view active"></pre>
     <div id="trace-view" class="panel-view"><div class="trace-list" id="trace-container"></div></div>
     <div id="response-view" class="panel-view"><div id="response-container"></div></div>
+    <div id="tests-view" class="panel-view" style="gap:.4rem">
+      <div class="tests-bar">
+        <button id="tests-run" disabled title="Run every case below against the flow in the editor">Run tests</button>
+        <button id="tests-add" disabled title="Run the flow with the current input and add a case that expects what it returns">Add case from input</button>
+        <span id="tests-summary"></span>
+      </div>
+      <textarea id="tests" spellcheck="false" aria-label="Test cases (JSON)" placeholder='[{"name": "case 1", "input": {"name": "Ada"}, "expectedOutput": {"hello": "Hello, Ada"}},
+ {"name": "fails", "input": {}, "expectedError": "text of the error message"}]'></textarea>
+      <div id="tests-results"></div>
+    </div>
   </section>
 </main>
 
-<script type="text/plain" class="sample" data-name="Greeting (concat)" data-input='{"name": "Ada"}'>
+<script type="text/plain" class="sample" data-name="Greeting (concat)" data-input='{"name": "Ada"}' data-tests='[{"name": "greets Ada", "input": {"name": "Ada"}, "expectedOutput": {"hello": "Hello, Ada"}}, {"name": "greets Bob", "input": {"name": "Bob"}, "expectedOutput": {"hello": "Hello, Bob"}}]'>
 interface demo
 service greet (
     input  { String name; }
@@ -129,7 +204,7 @@ service s (input { recordList people { } } output { recordList contacts { } }) {
 }
 </script>
 
-<script type="text/plain" class="sample" data-name="Round and format (roundNumber)" data-input='{"amount": "1234.565"}'>
+<script type="text/plain" class="sample" data-name="Round and format (roundNumber)" data-input='{"amount": "1234.565"}' data-tests='[{"name": "rounds to 2 digits", "input": {"amount": "1234.565"}, "expectedOutput": {"shown": "1,234.57"}}, {"name": "pads to 2 digits", "input": {"amount": "0.1"}, "expectedOutput": {"shown": "0.10"}}]'>
 service price (input { String amount; } output { String shown; }) {
     INVOKE pub.math:roundNumber {
         input { copy amount -> num; set numberOfDigits = "2"; }
@@ -142,7 +217,7 @@ service price (input { String amount; } output { String shown; }) {
 }
 </script>
 
-<script type="text/plain" class="sample" data-name="Division with TRY/CATCH" data-input='{"dividend": "10", "divisor": "0"}'>
+<script type="text/plain" class="sample" data-name="Division with TRY/CATCH" data-input='{"dividend": "10", "divisor": "0"}' data-tests='[{"name": "divides", "input": {"dividend": "10", "divisor": "2"}, "expectedOutput": {"result": "5", "status": "SUCCESS"}}, {"name": "division by zero is caught", "input": {"dividend": "10", "divisor": "0"}, "expectedOutput": {"status": "ERROR", "errorMessage": "/ by zero"}}]'>
 service tryCatchExample (
     input  { String dividend; String divisor; }
     output { String result; String status; String errorMessage; }
@@ -300,22 +375,475 @@ const $ = (id) => document.getElementById(id);
 const samples = [...document.querySelectorAll('script.sample')].map((s) => ({
   name: s.dataset.name,
   input: JSON.stringify(JSON.parse(s.dataset.input), null, 2),
+  tests: s.dataset.tests ? JSON.stringify(JSON.parse(s.dataset.tests), null, 2) : '',
   flow: s.textContent.replace(/^\n/, ''),
 }));
 
-samples.forEach((s, i) => $('sample').add(new Option(s.name, i)));
-function loadSample() {
-  const s = samples[$('sample').value];
-  $('flow').value = s.flow;
-  $('input').value = s.input;
+// <test-runner>
+// Pure test logic, no DOM. fsl-wasm/tests/smoke.cjs extracts this block and runs it, so keep it self-contained.
+// A case is {name, input, expectedOutput} or {name, input, expectedError}; the rules are those of tests/flows.cjs:
+// expectedOutput is compared with the "output" of the run (deep, strict types, key order ignored) and
+// expectedError must be contained in the error message.
+function formatValue(v) {
+  const s = v === undefined ? 'undefined' : JSON.stringify(v);
+  return s.length > 80 ? s.slice(0, 77) + '...' : s;
+}
+const MAX_DIFFS = 20;
+function diffValues(expected, actual, path, out) {
+  if (out.length > MAX_DIFFS) return;
+  const isObj = (v) => v !== null && typeof v === 'object';
+  if (isObj(expected) && isObj(actual) && Array.isArray(expected) === Array.isArray(actual)) {
+    const arr = Array.isArray(expected);
+    const keys = arr
+      ? Array.from({ length: Math.max(expected.length, actual.length) }, (_, i) => i)
+      : [...new Set([...Object.keys(expected), ...Object.keys(actual)])];
+    for (const k of keys) {
+      const sub = arr ? `${path}[${k}]` : `${path}.${k}`;
+      if (!(k in actual)) out.push(`${sub}: expected ${formatValue(expected[k])}, but it is missing`);
+      else if (!(k in expected)) out.push(`${sub}: not expected, got ${formatValue(actual[k])}`);
+      else diffValues(expected[k], actual[k], sub, out);
+    }
+  } else if (expected !== actual) {
+    out.push(`${path}: expected ${formatValue(expected)}, got ${formatValue(actual)}`);
+  }
+}
+function judgeCase(runFn, c, beforeCase) {
+  const r = { ok: false, lines: [] };
+  if (c === null || typeof c !== 'object' || Array.isArray(c)) { r.lines.push('A case must be a JSON object.'); return r; }
+  const wantsError = c.expectedError !== undefined;
+  if (!wantsError && c.expectedOutput === undefined) { r.lines.push('The case has neither "expectedOutput" nor "expectedError".'); return r; }
+  if (wantsError && typeof c.expectedError !== 'string') { r.lines.push('"expectedError" must be a string.'); return r; }
+  let result;
+  try {
+    if (beforeCase) beforeCase();
+    result = JSON.parse(runFn(JSON.stringify(c.input ?? {})));
+  } catch (e) {
+    const msg = String(e && e.message !== undefined ? e.message : e);
+    if (!wantsError) r.lines.push(`Unexpected error: ${msg}`);
+    else if (!msg.includes(c.expectedError)) r.lines.push(`The error "${msg}" does not contain "${c.expectedError}".`);
+    else r.ok = true;
+    return r;
+  }
+  if (wantsError) { r.lines.push(`Expected an error containing "${c.expectedError}", but the flow succeeded.`); return r; }
+  const diffs = [];
+  diffValues(c.expectedOutput, result.output, 'output', diffs);
+  if (diffs.length > MAX_DIFFS) { diffs.length = MAX_DIFFS; diffs.push('(more differences not shown)'); }
+  r.lines.push(...diffs);
+  r.ok = diffs.length === 0;
+  return r;
+}
+// runFn(inputJson) returns the JSON text of a run or throws; beforeCase() resets state (the caches) before each case.
+function runCases(runFn, cases, beforeCase) {
+  if (!Array.isArray(cases)) throw new Error('The tests must be a JSON array: [{"name": "...", "input": {...}, "expectedOutput": {...}}]');
+  return cases.map((c, i) => {
+    const started = performance.now();
+    const r = judgeCase(runFn, c, beforeCase);
+    r.name = c && typeof c.name === 'string' && c.name ? c.name : `case ${i + 1}`;
+    r.ms = performance.now() - started;
+    return r;
+  });
+}
+// </test-runner>
+
+// <fsl-highlight>
+// Pure highlighting logic, no DOM. fsl-wasm/tests/smoke.cjs extracts this block and runs it, so keep it self-contained.
+// Words come from the parser (src/parser.rs) and facts/data-types.yaml; anything not listed stays plain.
+const FSL_KEYWORDS = new Set(['interface', 'service', 'properties', 'input', 'output', 'MAP', 'INVOKE', 'TRANSFORM',
+  'MAPFOREACH', 'LOOP', 'SEQUENCE', 'BRANCH', 'REPEAT', 'TRY', 'CATCH', 'FINALLY', 'EXIT', 'DO', 'UNTIL', 'WHILE', 'IF',
+  'ELSEIF', 'ELSE', 'SWITCH', 'CASE', 'CONTINUE', 'BREAK', 'copy', 'set', 'drop', 'not', 'OVERWRITE', 'APPEND', 'MERGE']);
+const FSL_TYPES = new Set(['String', 'Integer', 'Float', 'Double', 'Boolean', 'DateTime', 'Document', 'Byte', 'Char',
+  'Long', 'Short', 'BigInteger', 'BigDecimal', 'XOPObject', 'Object', 'record', 'recordList', 'byte', 'char', 'int',
+  'long', 'short', 'boolean', 'float', 'double', 'object']);
+const FSL_HIGHLIGHT_MAX = 300000;
+const FSL_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\])*(?:"|$))|(`[^`]*`?)|(\$[A-Za-z_]\w*)|(\d+(?:\.\d+)?)|([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?::[A-Za-z_]\w*)?)/y;
+function fslEscape(s) {
+  return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+}
+// Returns HTML for a <pre>: the source with <span class="tk-..."> around comments, strings, variables, numbers,
+// keywords, types and service names. The text content is always exactly `src` plus a final newline, so the
+// highlighted copy lines up with a textarea that holds the same text.
+function highlightFsl(src) {
+  if (src.length > FSL_HIGHLIGHT_MAX) return fslEscape(src) + '\n';
+  let out = '';
+  let i = 0;
+  let plainFrom = 0;
+  const flush = (to) => { if (to > plainFrom) out += fslEscape(src.slice(plainFrom, to)); };
+  while (i < src.length) {
+    FSL_TOKEN.lastIndex = i;
+    const m = FSL_TOKEN.exec(src);
+    if (!m) { i += 1; continue; }
+    let cls = '';
+    if (m[1] !== undefined) cls = 'tk-cm';
+    else if (m[2] !== undefined) cls = 'tk-str';
+    else if (m[3] !== undefined) cls = 'tk-str';
+    else if (m[4] !== undefined) cls = 'tk-var';
+    else if (m[5] !== undefined) cls = 'tk-num';
+    else if (m[6].includes(':')) cls = 'tk-svc';
+    else if (FSL_KEYWORDS.has(m[6])) cls = 'tk-kw';
+    else if (FSL_TYPES.has(m[6])) cls = 'tk-type';
+    if (cls) {
+      flush(i);
+      out += `<span class="${cls}">${fslEscape(m[0])}</span>`;
+      plainFrom = i + m[0].length;
+    }
+    i += m[0].length;
+  }
+  flush(src.length);
+  return out + '\n';
+}
+// "(line 3, column 15)" at the end of a ParseError message gives the place of the error.
+function fslErrorPosition(message) {
+  const m = /\(line (\d+), column (\d+)\)/.exec(String(message));
+  return m ? { line: Number(m[1]), col: Number(m[2]) } : null;
+}
+// Offset in `src` of a 1-based line and column (the column is cut at the end of the line).
+function fslOffset(src, line, col) {
+  let off = 0;
+  for (let n = 1; n < line; n++) {
+    const nl = src.indexOf('\n', off);
+    if (nl < 0) return src.length;
+    off = nl + 1;
+  }
+  const end = src.indexOf('\n', off);
+  return Math.min(off + Math.max(col - 1, 0), end < 0 ? src.length : end);
+}
+// </fsl-highlight>
+
+// ----- saved flows (browser localStorage) -----
+// One key holds an array of {name, flow, input}. Every access is guarded: storage can be disabled
+// or full, and the stored text can be edited by hand.
+const STORE_KEY = 'fsl-playground-flows';
+const DEFAULT_CACHES = '{"default": ["sessionCache"]}';
+function readStore() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    return Array.isArray(list)
+      ? list.filter((f) => f && typeof f.name === 'string' && typeof f.flow === 'string')
+      : [];
+  } catch (_) { return []; }
+}
+function writeStore(list) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true; }
+  catch (_) { return false; }
+}
+
+// The drop-down has a disabled first entry that is selected after Open or Deploy, because the
+// editor then holds a flow that is neither a sample nor a saved flow.
+function refreshSelect(selected) {
+  const sel = $('sample');
+  sel.innerHTML = '';
+  const own = new Option('(your flow)', '');
+  own.disabled = true;
+  sel.add(own);
+  const g1 = document.createElement('optgroup');
+  g1.label = 'Samples';
+  samples.forEach((s, i) => g1.appendChild(new Option(s.name, 's:' + i)));
+  sel.appendChild(g1);
+  const saved = readStore();
+  if (saved.length) {
+    const g2 = document.createElement('optgroup');
+    g2.label = 'My flows';
+    saved.forEach((f) => g2.appendChild(new Option(f.name, 'u:' + f.name)));
+    sel.appendChild(g2);
+  }
+  const wanted = [...sel.options].some((o) => o.value === selected) ? selected : '';
+  sel.value = wanted;
+  $('delete').disabled = !wanted.startsWith('u:');
+}
+
+// "modified" marker: the editor text is compared with what was last loaded or saved.
+let baseline = { flow: '', input: '', tests: '' };
+function updateModified() {
+  $('modified').hidden = $('flow').value === baseline.flow && $('input').value === baseline.input && $('tests').value === baseline.tests;
+}
+function setBaseline() {
+  baseline = { flow: $('flow').value, input: $('input').value, tests: $('tests').value };
+  updateModified();
+}
+$('flow').addEventListener('input', updateModified);
+$('input').addEventListener('input', updateModified);
+$('tests').addEventListener('input', updateModified);
+
+// ----- flow editor: highlighting, line numbers, jump to the line of a parse error -----
+// The textarea keeps the real text; `value` is wrapped so that code which sets it (samples, Open, Deploy)
+// refreshes the highlighted copy and the gutter too.
+const editor = (() => {
+  const ta = $('flow');
+  const hl = $('flow-hl');
+  const gutter = $('flow-gutter');
+  let errLine = 0;
+  let lastText = null;
+  let lastErr = -1;
+  const sync = () => {
+    hl.scrollTop = ta.scrollTop;
+    hl.scrollLeft = ta.scrollLeft;
+    gutter.scrollTop = ta.scrollTop;
+  };
+  const refresh = () => {
+    const text = ta.value;
+    if (text !== lastText) hl.innerHTML = highlightFsl(text);
+    if (text !== lastText || errLine !== lastErr) {
+      const count = text.split('\n').length;
+      const nums = [];
+      for (let n = 1; n <= count; n++) nums.push(n === errLine ? `<span class="gerr">${n}</span>` : String(n));
+      gutter.innerHTML = nums.join('\n');
+      gutter.parentNode.style.setProperty('--gw', gutter.offsetWidth + 'px');
+    }
+    lastText = text;
+    lastErr = errLine;
+    sync();
+  };
+  const nativeValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  Object.defineProperty(ta, 'value', {
+    configurable: true,
+    get() { return nativeValue.get.call(this); },
+    set(v) { errLine = 0; nativeValue.set.call(this, v); refresh(); },
+  });
+  const lineHeight = () => parseFloat(getComputedStyle(ta).lineHeight) || 19;
+  const padTop = () => parseFloat(getComputedStyle(gutter).paddingTop) || 0;
+  ta.addEventListener('input', () => { errLine = 0; refresh(); });
+  ta.addEventListener('scroll', sync);
+  // Click on a line number: select that line and focus the editor.
+  gutter.addEventListener('click', (e) => {
+    const y = e.clientY - gutter.getBoundingClientRect().top + gutter.scrollTop - padTop();
+    const line = Math.max(1, Math.floor(y / lineHeight()) + 1);
+    const text = ta.value;
+    const from = fslOffset(text, line, 1);
+    const to = text.indexOf('\n', from);
+    ta.focus();
+    ta.setSelectionRange(from, to < 0 ? text.length : to);
+  });
+  refresh();
+  return {
+    refresh,
+    clearError() { if (errLine) { errLine = 0; refresh(); } },
+    // Mark the line, put the caret on the column and scroll the line to the middle of the editor.
+    showError(message) {
+      const pos = fslErrorPosition(message);
+      if (!pos) { this.clearError(); return; }
+      errLine = pos.line;
+      refresh();
+      const off = fslOffset(ta.value, pos.line, pos.col);
+      ta.setSelectionRange(off, off);
+      ta.scrollTop = Math.max(0, (pos.line - 1) * lineHeight() - ta.clientHeight / 2);
+      sync();
+    },
+  };
+})();
+
+function clearResults() {
   switchTab('result-view');
   showResult('');
   $('trace-container').innerHTML = '';
   $('trace-count').textContent = '';
   $('response-container').innerHTML = '';
+  $('tests-results').innerHTML = '';
+  $('tests-summary').textContent = '';
+  $('tests-summary').className = '';
+  $('tests-count').textContent = '';
 }
-$('sample').addEventListener('change', loadSample);
-loadSample();
+function loadSelected() {
+  const v = $('sample').value;
+  if (v.startsWith('s:')) {
+    const s = samples[Number(v.slice(2))];
+    $('flow').value = s.flow;
+    $('input').value = s.input;
+    $('tests').value = s.tests;
+  } else if (v.startsWith('u:')) {
+    const f = readStore().find((x) => x.name === v.slice(2));
+    if (f) { $('flow').value = f.flow; $('input').value = f.input || '{}'; $('tests').value = f.tests || ''; }
+  } else return;
+  $('delete').disabled = !v.startsWith('u:');
+  setBaseline();
+  clearResults();
+}
+$('sample').addEventListener('change', loadSelected);
+refreshSelect('s:0');
+loadSelected();
+
+// Service name read from the source; the WebAssembly parser is used when it has loaded.
+let checkFn = null;
+function serviceName() {
+  try { if (checkFn) return JSON.parse(checkFn($('flow').value)).name || ''; } catch (_) { /* fall back */ }
+  const m = /\bservice\s+`?([A-Za-z_][A-Za-z0-9_]*)/.exec($('flow').value);
+  return m ? m[1] : '';
+}
+function say(text, cls) { switchTab('result-view'); showResult(text, cls); }
+
+$('save').addEventListener('click', () => {
+  const current = $('sample').value;
+  const suggested = current.startsWith('u:') ? current.slice(2) : serviceName();
+  const answer = prompt('Save this flow in the browser as:', suggested);
+  if (answer === null) return;
+  const name = answer.trim().slice(0, 100);
+  if (!name) return say('Save cancelled: the name is empty.', 'error');
+  const list = readStore();
+  const at = list.findIndex((f) => f.name === name);
+  if (at >= 0 && !confirm(`A saved flow named '${name}' exists. Replace it?`)) return;
+  const entry = { name, flow: $('flow').value, input: $('input').value, tests: $('tests').value };
+  if (at >= 0) list[at] = entry; else list.push(entry);
+  if (!writeStore(list)) {
+    return say('Could not save: this browser blocks or has filled its local storage. Use Download instead.', 'error');
+  }
+  refreshSelect('u:' + name);
+  setBaseline();
+  say(`Saved '${name}' in this browser (flow and input).`, 'ok');
+});
+
+$('delete').addEventListener('click', () => {
+  const v = $('sample').value;
+  if (!v.startsWith('u:')) return;
+  const name = v.slice(2);
+  if (!confirm(`Delete the saved flow '${name}' from this browser?`)) return;
+  if (!writeStore(readStore().filter((f) => f.name !== name))) {
+    return say('Could not update the browser storage.', 'error');
+  }
+  refreshSelect('');
+  say(`Deleted '${name}'. The editor still holds its text.`, 'ok');
+});
+
+// ----- files: download and open -----
+function safeFileName(s) { return (s || 'flow').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 100) || 'flow'; }
+function inputIsEmpty() {
+  const t = $('input').value.trim();
+  if (!t) return true;
+  try { const v = JSON.parse(t); return v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length; }
+  catch (_) { return false; }
+}
+function saveAs(fileName, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('download').addEventListener('click', () => {
+  const base = safeFileName(serviceName());
+  const files = [`${base}.flow`];
+  saveAs(files[0], $('flow').value);
+  if (!inputIsEmpty()) {
+    files.push(`${base}.input.json`);
+    setTimeout(() => saveAs(`${base}.input.json`, $('input').value), 300 * (files.length - 1));
+  }
+  if ($('tests').value.trim()) {
+    files.push(`${base}.tests.json`);
+    setTimeout(() => saveAs(`${base}.tests.json`, $('tests').value), 300 * (files.length - 1));
+  }
+  say(`Downloaded ${files.join(', ')}.`, 'ok');
+});
+
+const MAX_OPEN_BYTES = 1024 * 1024;
+$('open').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  const files = [...$('file').files].sort((a, b) => a.name.localeCompare(b.name));
+  $('file').value = '';
+  if (!files.length) return;
+  const big = files.find((f) => f.size > MAX_OPEN_BYTES);
+  if (big) return say(`'${big.name}' is larger than 1 MB and was not opened.`, 'error');
+  // <name>.tests.json, <name>.cases.json or cases.json is a test file; any other .json file is the input.
+  const isJson = (f) => /\.json$/i.test(f.name);
+  const isTests = (f) => /(^|\.)(tests|cases)\.json$/i.test(f.name);
+  const flowFile = files.find((f) => !isJson(f));
+  const jsonFile = files.find((f) => isJson(f) && !isTests(f));
+  const testsFile = files.find(isTests);
+  const used = [flowFile, jsonFile, testsFile];
+  const ignored = files.filter((f) => !used.includes(f)).map((f) => f.name);
+  try {
+    if (flowFile) {
+      $('flow').value = await flowFile.text();
+      $('input').value = '{}';
+      $('tests').value = '';
+    }
+    if (jsonFile) $('input').value = await jsonFile.text();
+    if (testsFile) $('tests').value = await testsFile.text();
+  } catch (e) { return say(`Could not read the file: ${e.message}`, 'error'); }
+  refreshSelect('');
+  setBaseline();
+  clearResults();
+  const opened = used.filter(Boolean).map((f) => f.name);
+  say(`Opened ${opened.join(' and ')}.` + (ignored.length ? `\nIgnored (only one flow, one input file and one tests file are used): ${ignored.join(', ')}` : ''), 'ok');
+});
+
+// ----- deploy (only when the server was started with FSL_DEPLOY=1) -----
+async function initDeploy() {
+  const btn = $('deploy');
+  try {
+    const r = await fetch('/health', { cache: 'no-store' });
+    if (r.ok && (await r.json()).deployEnabled === true) {
+      btn.disabled = false;
+      btn.title = 'Write this flow to output/<ServiceName>/flow.flow on the server';
+      $('undeploy').disabled = false;
+      $('undeploy').title = 'Remove the deployed flow with this service name from the server';
+      return;
+    }
+    btn.title = $('undeploy').title = 'Deploy is off. Start the server with FSL_DEPLOY=1 (node server.cjs).';
+  } catch (_) {
+    btn.title = $('undeploy').title = 'Deploy needs server.cjs; this page is not served by it.';
+  }
+}
+// The server may need a token (FSL_DEPLOY_TOKEN). It is asked for after a 401, kept only in this page's
+// memory (not in localStorage) and sent as "Authorization: Bearer <token>".
+let deployToken = '';
+async function deployFetch(url, init) {
+  for (let attempt = 0; ; attempt++) {
+    const headers = { ...(init.headers || {}) };
+    if (deployToken) headers.authorization = 'Bearer ' + deployToken;
+    const r = await fetch(url, { ...init, headers });
+    let body = {};
+    try { body = await r.json(); } catch (_) { /* not JSON */ }
+    if (r.status !== 401 || attempt > 0) {
+      if (r.status === 401) deployToken = '';
+      return { status: r.status, body };
+    }
+    const answer = prompt('The server asks for a deploy token (FSL_DEPLOY_TOKEN):');
+    if (!answer) return { status: 401, body };
+    deployToken = answer;
+  }
+}
+function deploy(overwrite) {
+  return deployFetch('/deploy', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(overwrite ? { flow: $('flow').value, overwrite: true } : { flow: $('flow').value }),
+  });
+}
+$('deploy').addEventListener('click', async () => {
+  $('deploy').disabled = true;
+  try {
+    let res = await deploy(false);
+    if (res.status === 409 && confirm(`${res.body.error}.\nReplace it?`)) res = await deploy(true);
+    if (res.status === 200) {
+      refreshSelect('');
+      say(`Deployed '${res.body.deployed}'${res.body.replaced ? ' (replaced the previous version)' : ''}.\n` +
+        `File: ${res.body.file}\nCall it with: POST ${res.body.invoke}`, 'ok');
+    } else if (res.status === 409) {
+      say('Deploy cancelled: the flow already exists.', 'error');
+    } else {
+      say(`Deploy failed (${res.status}): ${res.body.error || 'no details'}`, 'error');
+    }
+  } catch (e) {
+    say(`Deploy failed: ${e.message}`, 'error');
+  }
+  $('deploy').disabled = false;
+});
+$('undeploy').addEventListener('click', async () => {
+  const name = serviceName();
+  if (!name) return say('Undeploy needs the service name: the flow in the editor does not parse.', 'error');
+  if (!confirm(`Remove the deployed flow '${name}' from the server (output/${name}/flow.flow)?`)) return;
+  $('undeploy').disabled = true;
+  try {
+    const { status, body } = await deployFetch(`/deploy/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (status === 200) say(`Undeployed '${body.undeployed}'. The editor still holds the flow.`, 'ok');
+    else if (status === 404) say(`'${name}' is not deployed on the server.`, 'error');
+    else say(`Undeploy failed (${status}): ${body.error || 'no details'}`, 'error');
+  } catch (e) {
+    say(`Undeploy failed: ${e.message}`, 'error');
+  }
+  $('undeploy').disabled = false;
+});
+initDeploy();
 
 function switchTab(viewId) {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -422,7 +950,8 @@ function escapeHtml(str) {
 
 try {
   const { run, check, supportedServices, hasRegex, configureCaches } = await loadWasm();
-  try { configureCaches('{"default": ["sessionCache"]}'); } catch (_) {}
+  checkFn = check;
+  try { configureCaches(DEFAULT_CACHES); } catch (_) {}
 
   $('info').textContent = `${supportedServices().length} services, regex ${hasRegex() ? 'on' : 'off'}`;
 
@@ -436,6 +965,7 @@ try {
       const options = withTrace ? '{"trace": true}' : undefined;
       const r = JSON.parse(run($('flow').value, JSON.stringify(input), options));
       const ms = (performance.now() - t0).toFixed(1);
+      editor.clearError();
       const logs = r.logs && r.logs.length ? `\n\nLogs:\n${r.logs.map((l) => '  ' + l).join('\n')}` : '';
       showResult(`Output (${ms} ms):\n${JSON.stringify(r.output, null, 2)}${logs}`);
       renderTrace(r.trace, r.traceTruncated);
@@ -445,6 +975,7 @@ try {
       }
     } catch (e) {
       showResult(e.message, 'error');
+      editor.showError(e.message);
       renderTrace(null);
       renderResponse(null);
     }
@@ -459,15 +990,86 @@ try {
       renderTrace(null);
       renderResponse(null);
       switchTab('result-view');
+      editor.clearError();
     } catch (e) {
       showResult(e.message, 'error');
+      editor.showError(e.message);
     }
   };
+
+  // Tests tab: every case runs against the flow in the editor, with the caches reset before each case.
+  const testsSay = (text, cls) => { $('tests-summary').textContent = text; $('tests-summary').className = cls || ''; };
+  const parseTests = () => {
+    const text = $('tests').value.trim();
+    if (!text) throw new Error('There are no test cases. Type some, or use "Add case from input".');
+    try { return JSON.parse(text); } catch (e) { throw new Error(`The tests are not valid JSON: ${e.message}`); }
+  };
+  const runTests = () => {
+    switchTab('tests-view');
+    $('tests-results').innerHTML = '';
+    $('tests-count').textContent = '';
+    let results;
+    try {
+      const cases = parseTests();
+      const source = $('flow').value;
+      results = runCases((inputJson) => run(source, inputJson), cases, () => configureCaches(DEFAULT_CACHES));
+    } catch (e) { return testsSay(e.message, 'error'); }
+    const failed = results.filter((r) => !r.ok).length;
+    const box = $('tests-results');
+    for (const r of results) {
+      const row = document.createElement('div');
+      row.className = 'test-row';
+      const head = document.createElement('div');
+      head.className = 'test-head';
+      const mark = document.createElement('span');
+      mark.className = r.ok ? 'test-pass' : 'test-fail';
+      mark.textContent = r.ok ? 'PASS' : 'FAIL';
+      const name = document.createElement('span');
+      name.textContent = r.name;
+      const ms = document.createElement('span');
+      ms.className = 'test-ms';
+      ms.textContent = `${r.ms.toFixed(1)} ms`;
+      head.append(mark, name, ms);
+      row.appendChild(head);
+      if (!r.ok) {
+        const lines = document.createElement('pre');
+        lines.className = 'test-lines';
+        lines.textContent = r.lines.join('\n');
+        row.appendChild(lines);
+      }
+      box.appendChild(row);
+    }
+    $('tests-count').textContent = `(${results.length - failed}/${results.length})`;
+    testsSay(failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`, failed ? 'error' : 'ok');
+  };
+  const addCase = () => {
+    switchTab('tests-view');
+    let list = [];
+    const text = $('tests').value.trim();
+    if (text) {
+      try { list = JSON.parse(text); } catch (e) { return testsSay(`The tests are not valid JSON: ${e.message}`, 'error'); }
+      if (!Array.isArray(list)) return testsSay('The tests must be a JSON array.', 'error');
+    }
+    let input;
+    try { input = JSON.parse($('input').value || '{}'); }
+    catch (e) { return testsSay(`Input is not valid JSON: ${e.message}`, 'error'); }
+    const entry = { name: `case ${list.length + 1}`, input };
+    try {
+      configureCaches(DEFAULT_CACHES);
+      entry.expectedOutput = JSON.parse(run($('flow').value, JSON.stringify(input))).output;
+    } catch (e) { entry.expectedError = e.message; }
+    list.push(entry);
+    $('tests').value = JSON.stringify(list, null, 2);
+    updateModified();
+    testsSay(`Added '${entry.name}' with what the flow returned now. Check that it is what you expect, then Run tests.`);
+  };
+  $('tests-run').addEventListener('click', runTests);
+  $('tests-add').addEventListener('click', addCase);
 
   $('run').addEventListener('click', runFlow);
   $('check').addEventListener('click', checkFlow);
   addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'Enter') runFlow(); });
-  $('run').disabled = $('check').disabled = false;
+  $('run').disabled = $('check').disabled = $('tests-run').disabled = $('tests-add').disabled = false;
 } catch (e) {
   $('info').textContent = '';
   showResult(e.message, 'error');

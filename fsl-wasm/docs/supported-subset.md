@@ -167,8 +167,8 @@ runtime may differ from a real Integration Server.
 
 - `cargo test`: 262 unit tests and 56 integration tests pass, plus 11 robustness tests in
   `tests/fuzz.rs` (see the README).
-- `node tests/smoke.cjs`: 21 checks pass against the compiled `.wasm` (default build, no regex).
-- `node tests/http-test.cjs` (from the repo root): 8 checks pass against `server.cjs`.
+- `node tests/smoke.cjs`: 22 checks pass against the compiled `.wasm` (default build, no regex).
+- `node tests/http-test.cjs` (from the repo root): 11 checks pass against `server.cjs`.
 - `node tests/flows.cjs` (from the repo root): 114 cases pass.
 - `node tests/http-client-test.cjs` (from the repo root): 15 checks of `pub.client:http` and `pub.client.oauth:getExternalAccessToken` pass against a local echo server (`tests/http-echo-server.cjs`).
 - `node tests/smtp-client-test.cjs` (from the repo root): 10 checks of `pub.client:smtp` pass against a fake SMTP server (`tests/smtp-fake-server.cjs`).
