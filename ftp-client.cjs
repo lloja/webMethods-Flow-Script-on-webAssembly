@@ -6,8 +6,12 @@
 // texts, session reuse) follows webMethods Integration Server 11.1, probed against a real
 // server with a differential harness; see docs/supported-subset.md for the known gaps.
 
+const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 const syncBridge = require('./sync-bridge.cjs');
+const fileClient = require('./file-client.cjs');
 
 const STEP_TIMEOUT_MS = 60000;
 const SERVICE_EXCEPTION = 'com.wm.app.b2b.server.ServiceException';
@@ -57,11 +61,48 @@ function parsePort(value) {
   return String(Number(text));
 }
 
-/** Java's historical charset name, which is what the Integration Server reports for encoding. */
+/**
+ * The name `sessioninfo` shows for an encoding. Integration Server 11.1 rewrites these (any case)
+ * and keeps every other name as typed (checked with about 50 names on 2026-12-17).
+ */
+const ENCODING_NAMES = {
+  'utf-8': 'UTF8',
+  utf8: 'UTF8',
+  'iso-8859-1': '8859_1',
+  iso8859_1: '8859_1',
+  cp1252: 'Cp1252',
+  shift_jis: 'SJIS',
+  'euc-jp': 'EUC_JP',
+  gb2312: 'EUC-CN',
+  'iso-8859-2': '8859_2',
+  ibm037: 'Cp037',
+};
+
 function javaCharsetName(name) {
   if (name === null || name === undefined) return null;
-  const known = { 'utf-8': 'UTF8', 'iso-8859-1': 'ISO8859_1', 'us-ascii': 'ASCII', 'windows-1252': 'Cp1252' };
-  return known[String(name).toLowerCase()] || String(name);
+  return ENCODING_NAMES[String(name).toLowerCase()] || String(name);
+}
+
+/** Java names the WHATWG decoder does not know under that label. */
+const DECODER_LABELS = {
+  '8859_1': 'iso-8859-1',
+  iso8859_1: 'iso-8859-1',
+  '8859_2': 'iso-8859-2',
+  utf8: 'utf-8',
+  sjis: 'shift_jis',
+  euc_jp: 'euc-jp',
+  'euc-cn': 'gbk',
+};
+
+/** A decoder for a listing in the session's encoding, or null when there is no such encoding. */
+function decoderFor(name) {
+  if (name !== String(name).trim()) return null;
+  const key = String(name).toLowerCase();
+  try {
+    return new TextDecoder(DECODER_LABELS[key] || key);
+  } catch {
+    return null;
+  }
 }
 
 /** ASCII STOR/APPE: the Integration Server adds CR to a bare LF at byte index 2 or later. */
@@ -70,6 +111,31 @@ function asciiOut(buf) {
   for (let i = 0; i < buf.length; i++) {
     if (buf[i] === 0x0a && i >= 2 && buf[i - 1] !== 0x0d) out.push(0x0d);
     out.push(buf[i]);
+  }
+  return Buffer.from(out);
+}
+
+/** `mput` in ASCII mode: every LF that no CR precedes becomes CRLF, wherever it is. */
+function asciiAll(buf) {
+  const out = [];
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0x0a && buf[i - 1] !== 0x0d) out.push(0x0d);
+    out.push(buf[i]);
+  }
+  return Buffer.from(out);
+}
+
+/** `mget` in ASCII mode: CRLF, CR and LF each become one line break of this machine. */
+function localLineBreaks(buf) {
+  const eol = Buffer.from(os.EOL);
+  const out = [];
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0x0d || buf[i] === 0x0a) {
+      if (buf[i] === 0x0d && buf[i + 1] === 0x0a) i++;
+      for (const b of eol) out.push(b);
+    } else {
+      out.push(buf[i]);
+    }
   }
   return Buffer.from(out);
 }
@@ -179,7 +245,8 @@ class FtpSession {
   async sendCmd(cmd, { dup = false, logCmd = true } = {}) {
     if (!this.controlSocket) throw svc('Not connected');
     if (logCmd) this.log(`${dup ? `--> ${cmd}\n` : ''}--> ${cmd}\r\n`);
-    this.controlSocket.write(cmd + '\r\n', 'latin1');
+    // Commands go out as UTF-8 whatever the session encoding is (seen on the server with "é").
+    this.controlSocket.write(cmd + '\r\n', 'utf8');
     const reply = await this.readReply();
     this.log(`<-- ${reply.raw}`);
     this.lastReply = reply;
@@ -249,9 +316,11 @@ class FtpSession {
   /**
    * One data transfer: opens the data connection, sends `cmd`, moves the bytes and reads the
    * closing reply. `upload` is the byte buffer to send; without it the received bytes are
-   * returned. A failing command reply is a `ServiceException` with that reply line.
+   * returned. A failing command reply is a `ServiceException` with that reply line. `before`,
+   * when given, runs once the server has agreed (reply 150) and may refuse the transfer by
+   * throwing: the data connection is then dropped and the server's closing reply is read.
    */
-  async transfer(cmd, upload) {
+  async transfer(cmd, upload, before) {
     const ch = await this.openData();
     let initial;
     try {
@@ -265,6 +334,15 @@ class FtpSession {
       throw svc(initial.finalLine);
     }
     const data = await ch.conn;
+    if (before) {
+      try {
+        await before();
+      } catch (e) {
+        data.abort();
+        await this.drainReply();
+        throw e;
+      }
+    }
     let received = Buffer.alloc(0);
     if (upload) await data.send(upload);
     else received = await data.receive();
@@ -273,6 +351,48 @@ class FtpSession {
     this.lastReply = reply;
     if (reply.code !== 226 && reply.code !== 250) throw svc(reply.finalLine);
     return { reply, data: received };
+  }
+
+  /** Reads (and logs) the reply of a transfer that was cut short; gives up after a few seconds. */
+  async drainReply() {
+    let timer;
+    const give = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), 3000);
+    });
+    try {
+      const reply = await Promise.race([this.readReply(), give]);
+      if (reply) {
+        this.log(`<-- ${reply.raw}`);
+        this.lastReply = reply;
+      }
+    } catch {
+      // the connection is gone; the caller reports its own error
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * The names in an NLST/LIST listing, decoded in the session's encoding (UTF-8 when none is
+   * set). An encoding that does not exist fails here, after the listing was received, and
+   * stays set for the session (as on the server).
+   */
+  listing(buf) {
+    const enc = this.info.encoding;
+    let text;
+    if (enc) {
+      const decoder = decoderFor(enc);
+      if (!decoder) {
+        throw svc(`[ISS.0086.9210] User specified encoding '${enc}' does not match content encoding received from remote server.`);
+      }
+      text = decoder.decode(buf);
+    } else {
+      text = buf.toString('utf8');
+    }
+    return text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
   }
 
   close() {
@@ -304,16 +424,8 @@ async function dataConnection(sock, ready) {
       sock.end(buf);
       await closed;
     },
+    abort: () => sock.destroy(),
   };
-}
-
-/** Lines of an NLST/LIST listing. */
-function listing(buf) {
-  return buf
-    .toString('utf8')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
 }
 
 /** Bytes of a put/append body: text is UTF-8, or base64 when the caller sent bytes. */
@@ -324,13 +436,19 @@ function bodyBytes(req) {
   return req.isBase64 ? Buffer.from(String(req.content), 'base64') : Buffer.from(String(req.content), 'utf8');
 }
 
+/** True for binary, false for ascii (the default); anything else is the server's error. */
+function parseMode(transfermode) {
+  const mode = String(transfermode || 'ascii').toLowerCase();
+  if (mode === 'binary' || mode === 'i') return true;
+  if (mode === 'ascii' || mode === 'a') return false;
+  throw svc('[ISS.0086.9197] Invalid transfer mode');
+}
+
 /** Sends the TYPE command a transfer needs; `transfermode` is binary or ascii (default). */
 async function setTransferType(sess, transfermode) {
-  const mode = String(transfermode || 'ascii').toLowerCase();
-  if (mode === 'binary' || mode === 'i') await sess.sendCmd('TYPE I');
-  else if (mode === 'ascii' || mode === 'a') await sess.sendCmd('TYPE A');
-  else throw svc('[ISS.0086.9197] Invalid transfer mode');
-  return mode === 'binary' || mode === 'i';
+  const binary = parseMode(transfermode);
+  await sess.sendCmd(binary ? 'TYPE I' : 'TYPE A');
+  return binary;
 }
 
 /** Connects, sends USER/PASS and returns the session (not registered yet). */
@@ -410,7 +528,7 @@ async function oneshot(req) {
     const command = req.command;
     if (cwd.code !== 250) throw svc(cwd.finalLine);
     if (command === 'ls') {
-      out.dirlist = listing((await sess.transfer('NLST')).data);
+      out.dirlist = sess.listing((await sess.transfer('NLST')).data);
     } else if (command === 'get') {
       const remotefile = need(req.remotefile, 'remotefile');
       await setTransferType(sess, req.transfermode);
@@ -430,6 +548,147 @@ async function oneshot(req) {
   } finally {
     sess.close();
   }
+}
+
+/** `fileClient` errors and file system errors as the `ServiceException` the flow sees. */
+function localFailure(e, p) {
+  return svc(fileClient.javaError(e, p).message);
+}
+
+let cachedGuard = null;
+
+/**
+ * The folder guard for `mget` and `mput`, built from FSL_FILE_ROOT. These two services read and
+ * write the local disk, so they are off, like pub.file, until a root folder is configured.
+ */
+function fileGuard(op) {
+  const root = process.env.FSL_FILE_ROOT;
+  if (!root) {
+    throw svc(`${op} is not available: the file host is off (set FSL_FILE_ROOT or start with --file-root)`);
+  }
+  if (!cachedGuard || cachedGuard.root !== root) {
+    try {
+      cachedGuard = { root, guard: fileClient.createGuard(root) };
+    } catch (e) {
+      throw svc(`${op} is not available: FSL_FILE_ROOT [${root}] is not usable: ${e.message}`);
+    }
+  }
+  return cachedGuard.guard;
+}
+
+/** The checked local directory of `mget` (kind `Write`) or `mput` (kind `Read`), as an absolute path. */
+function localDir(guard, given, kind) {
+  let dir;
+  try {
+    dir = guard.allow(given, kind);
+  } catch (e) {
+    throw localFailure(e, given);
+  }
+  let st = null;
+  try {
+    st = fs.statSync(dir);
+  } catch {
+    // reported below
+  }
+  if (!st || !st.isDirectory()) throw svc(`[ISS.0086.9199] ${dir} is not a valid directory!`);
+  return dir;
+}
+
+/** The server's file-name pattern: `*` is any text, `?` one character, `\x` is x, the rest is literal. */
+function globMatcher(pattern) {
+  const literal = (c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let source = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*') source += '[\\s\\S]*';
+    else if (c === '?') source += '[\\s\\S]';
+    else if (c === '\\' && i + 1 < pattern.length) source += literal(pattern[++i]);
+    else source += literal(c);
+  }
+  const re = new RegExp(`^${source}$`);
+  return (name) => re.test(name);
+}
+
+const byName = (a, b) => {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  if (x !== y) return x < y ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+
+/** `mget`: fetches every file NLST lists for the pattern into a local directory. */
+async function mget(sess, req) {
+  const binary = parseMode(req.transfermode);
+  const guard = fileGuard('pub.client.ftp:mget');
+  if (req.encoding) sess.info.encoding = javaCharsetName(req.encoding);
+  await sess.sendCmd(binary ? 'TYPE I' : 'TYPE A');
+  const dir = localDir(guard, req.localdir, 'Write');
+  const listed = await sess.transfer(`NLST ${req.filenamepattern}`);
+  const names = sess.listing(listed.data);
+  let reply = listed.reply;
+  for (const name of names) {
+    // The server joins the directory and the name as plain text, so a name may climb out of it.
+    const shown = req.localdir + path.sep + name;
+    const target = path.resolve(dir, '.' + path.sep + name.replace(/^[\\/]+/, ''));
+    let fd = null;
+    try {
+      const got = await sess.transfer(`RETR ${name}`, undefined, async () => {
+        try {
+          if (!guard.inside(target, dir)) throw fileClient.denied(shown, 'Write');
+          guard.allow(target, 'Write');
+          fd = fs.openSync(target, 'w');
+        } catch (e) {
+          throw localFailure(e, shown);
+        }
+      });
+      reply = got.reply;
+      const bytes = binary ? got.data : localLineBreaks(got.data);
+      if (bytes.length > fileClient.MAX_FILE) {
+        throw svc(`java.io.IOException: the file is larger than ${fileClient.MAX_FILE} bytes`);
+      }
+      try {
+        fs.writeSync(fd, bytes);
+      } catch (e) {
+        throw localFailure(e, shown);
+      }
+    } finally {
+      if (fd !== null) fs.closeSync(fd);
+    }
+  }
+  return replyFields(sess, reply, { filenames: names });
+}
+
+/** `mput`: sends every file of a local directory that matches the pattern. */
+async function mput(sess, req) {
+  const binary = parseMode(req.transfermode);
+  const guard = fileGuard('pub.client.ftp:mput');
+  await sess.sendCmd(binary ? 'TYPE I' : 'TYPE A');
+  const dir = localDir(guard, req.localdir, 'Read');
+  const match = globMatcher(req.filenamepattern);
+  let entries;
+  try {
+    entries = fs.readdirSync(dir);
+  } catch (e) {
+    throw localFailure(e, dir);
+  }
+  const names = entries.filter(match).sort(byName);
+  const verb = String(req.putunique).toLowerCase() === 'true' ? 'STOU' : 'STOR';
+  let reply = sess.lastReply;
+  for (const name of names) {
+    const full = path.join(dir, name);
+    let body;
+    try {
+      guard.allow(full, 'Read');
+      if (fs.statSync(full).size > fileClient.MAX_FILE) {
+        throw new fileClient.FileError(`java.io.IOException: the file is larger than ${fileClient.MAX_FILE} bytes`);
+      }
+      body = fs.readFileSync(full);
+    } catch (e) {
+      throw localFailure(e, full);
+    }
+    reply = (await sess.transfer(`${verb} ${name}`, binary ? body : asciiAll(body))).reply;
+  }
+  return replyFields(sess, reply, { filenames: names });
 }
 
 /** Worker handler exported for sync-bridge.cjs */
@@ -489,6 +748,11 @@ async function handle(req, { sessions }) {
     return replyFields(sess, reply, { sessionkey: req.sessionkey });
   }
 
+  if (op === 'mget' || op === 'mput') {
+    need(req.filenamepattern, 'filenamepattern');
+    need(req.localdir, 'localdir');
+  }
+
   const sess = lookup(req, sessions);
 
   switch (op) {
@@ -516,7 +780,7 @@ async function handle(req, { sessions }) {
       }
       const verb = op === 'dir' ? 'LIST' : 'NLST';
       const { reply, data } = await sess.transfer(req.filenamepattern ? `${verb} ${req.filenamepattern}` : verb);
-      out.dirlist = listing(data);
+      out.dirlist = sess.listing(data);
       return replyFields(sess, reply, out);
     }
     case 'get': {
@@ -550,9 +814,13 @@ async function handle(req, { sessions }) {
     case 'mdelete': {
       const pattern = need(req.filenamepattern, 'filenamepattern');
       let { reply, data } = await sess.transfer(`NLST ${pattern}`);
-      for (const file of listing(data)) reply = await sess.sendCmd(`DELE ${file}`);
+      for (const file of sess.listing(data)) reply = await sess.sendCmd(`DELE ${file}`);
       return replyFields(sess, reply, {});
     }
+    case 'mget':
+      return mget(sess, req);
+    case 'mput':
+      return mput(sess, req);
     default:
       throw svc(`Unknown FTP operation: ${op}`);
   }

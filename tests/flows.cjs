@@ -10,10 +10,15 @@
 // Flows that use pub.cache need cache managers and caches. Declare them in
 // output/<ServiceName>/tests/caches.json as { "<cacheManagerName>": ["<cacheName>", ...] }.
 // Before every case the declarations are applied again, so each case starts with empty caches.
+//
+// Flows that use pub.client:restClient need REST API descriptors. Put the Swagger 2.0 files in
+// output/<ServiceName>/tests/descriptors/ (descriptors/a/b.json is the radName "a:b", see rad-loader.cjs).
+// This runner starts no server, so cases cover the checks made before a request; tests/rest-client-test.cjs does the calls.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run, configureCaches } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
+const { run, configureCaches, configureRestDescriptors } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
+const { loadDescriptors } = require('../rad-loader.cjs');
 const { install: installHttpClient } = require('../http-client.cjs');
 
 installHttpClient();
@@ -50,6 +55,7 @@ for (const name of fs.readdirSync(OUTPUT_DIR).sort()) {
   const source = fs.readFileSync(flowFile, 'utf8');
   const cachesFile = path.join(OUTPUT_DIR, name, 'tests', 'caches.json');
   const caches = fs.existsSync(cachesFile) ? fs.readFileSync(cachesFile, 'utf8') : '{}';
+  configureRestDescriptors(loadDescriptors(path.join(OUTPUT_DIR, name, 'tests', 'descriptors')));
   for (const c of JSON.parse(fs.readFileSync(casesFile, 'utf8'))) {
     try {
       configureCaches(caches);

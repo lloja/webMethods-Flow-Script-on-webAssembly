@@ -4,11 +4,13 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { run, check, supportedServices, configureCaches } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
+const { run, check, supportedServices, configureCaches, configureRestDescriptors } = require('./fsl-wasm/pkg/node/fsl_wasm.js');
+const { makeSync: makeRadSync } = require('./rad-loader.cjs');
 const { install: installHttpClient } = require('./http-client.cjs');
 const { install: installSmtpClient } = require('./smtp-client.cjs');
 const { install: installFtpClient } = require('./ftp-client.cjs');
 const { install: installLdapClient } = require('./ldap-client.cjs');
+const { install: installFileClient } = require('./file-client.cjs');
 
 const PORT = process.env.PORT || 3000;
 
@@ -21,6 +23,8 @@ installSmtpClient();
 installFtpClient();
 // pub.client.ldap:* is enabled by default in Node (disable with FSL_LDAP_CLIENT=0).
 installLdapClient();
+// pub.file:* is OFF unless FSL_FILE_ROOT names a folder; every path must then be inside it.
+installFileClient();
 const OUTPUT_DIR = path.join(__dirname, 'output');
 
 // pub.cache needs cache managers and caches declared by the host: caches.json next to this file,
@@ -36,6 +40,10 @@ function syncCacheConfig() {
   configureCaches(fs.readFileSync(CACHES_FILE, 'utf8'));
   cachesLoadedAt = modified;
 }
+
+// pub.client:restClient needs one Swagger 2.0 file per radName: descriptors/<namespace>/<name>.json is
+// the radName "<namespace>:<name>" (see rad-loader.cjs). The folder is read again when it changes.
+const syncRestDescriptors = makeRadSync(path.join(__dirname, 'descriptors'), configureRestDescriptors);
 
 // Browser playground: only these files are served, under /playground.
 // GET /docs is the interactive API page (playground/docs.html): it reads /openapi.json and needs no
@@ -721,6 +729,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       syncCacheConfig();
+      syncRestDescriptors();
       const wasmResult = JSON.parse(run(payload.flow, JSON.stringify(payload.input || {})));
       sendRunResult(res, wasmResult);
       return;
@@ -764,6 +773,7 @@ const server = http.createServer(async (req, res) => {
 
       // Execute in WebAssembly
       syncCacheConfig();
+      syncRestDescriptors();
       const wasmResponse = JSON.parse(run(flowSource, JSON.stringify(inputData)));
       sendRunResult(res, wasmResponse);
       return;

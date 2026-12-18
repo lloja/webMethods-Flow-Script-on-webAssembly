@@ -186,6 +186,11 @@ pub fn take_rest(v: Option<&Value>) -> Result<Option<Vec<u8>>, FlowError> {
     })
 }
 
+/// Whether `v` is a reader handle.
+pub fn is_reader(v: Option<&Value>) -> bool {
+    handle(v, READER_TYPE).is_some()
+}
+
 /// The id of the stream in `v`; `None` when `v` is not a stream.
 pub fn stream_id(v: Option<&Value>) -> Option<u64> {
     handle(v, STREAM_TYPE)

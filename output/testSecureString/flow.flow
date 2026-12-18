@@ -1,0 +1,94 @@
+interface Common
+
+service testSecureString (
+    input {
+        String stringInput;
+        Object bytesInput;
+        Object charsInput;
+        String encoding;
+        String returnAs;
+    }
+    output {
+        String stringOutput;
+        Object bytesOutput;
+        Object charsOutput;
+    }
+) {
+    INVOKE pub.security.util:createSecureString {
+        input {
+            mapSource {
+                String stringInput;
+                Object bytesInput;
+                Object charsInput;
+                String encoding;
+            }
+            mapTarget {
+                String string;
+                Object bytes;
+                Object chars;
+                String encoding;
+            }
+            copy stringInput -> string;
+            copy bytesInput -> bytes;
+            copy charsInput -> chars;
+            copy encoding -> encoding;
+        }
+        output {
+            mapSource {
+                Object secureString;
+            }
+            mapTarget {
+                Object secureString;
+            }
+            copy secureString -> secureString;
+        }
+    }
+    MAP {
+        drop string;
+        drop bytes;
+        drop chars;
+        drop encoding;
+    }
+    INVOKE pub.security.util:convertSecureString {
+        input {
+            mapSource {
+                Object secureString;
+                String returnAs;
+            }
+            mapTarget {
+                Object secureString;
+                String returnAs;
+            }
+            copy secureString -> secureString;
+            copy returnAs -> returnAs;
+        }
+        output {
+            mapSource {
+                String string;
+                Object bytes;
+                Object chars;
+            }
+            mapTarget {
+                String stringOutput;
+                Object bytesOutput;
+                Object charsOutput;
+            }
+            copy string -> stringOutput;
+            copy bytes -> bytesOutput;
+            copy chars -> charsOutput;
+        }
+    }
+    INVOKE pub.security.util:destroySecureString {
+        input {
+            mapSource {
+                Object secureString;
+            }
+            mapTarget {
+                Object secureString;
+            }
+            copy secureString -> secureString;
+        }
+        output {
+        }
+    }
+}

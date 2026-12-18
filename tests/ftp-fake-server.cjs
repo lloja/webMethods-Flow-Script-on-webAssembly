@@ -65,8 +65,8 @@ function createServer(opts = {}) {
           const a = activeAddr;
           activeAddr = null;
           const s = net.connect({ host: a.host, port: a.port });
+          s.on('error', () => resolve(null));
           s.once('connect', () => resolve(s));
-          s.once('error', () => resolve(null));
         } else if (pasvServer) {
           if (pasvSock) {
             const s = pasvSock;
@@ -86,7 +86,10 @@ function createServer(opts = {}) {
       if (!activeAddr && !pasvServer) return reply('425 Use PORT or PASV first.');
       let payload = null;
       let target = null;
-      if (kind === 'LIST' || kind === 'NLST') {
+      if (kind === 'NLST' && opts.nlstNames) {
+        // A test may force the names NLST returns (for example with a directory in front, as some servers do).
+        payload = Buffer.from(opts.nlstNames(arg).map((n) => n + '\r\n').join(''));
+      } else if (kind === 'LIST' || kind === 'NLST') {
         let pat = arg ? arg.replace(/^-\S+\s*/, '') : '';
         let base = cwd;
         if (pat.includes('/')) {
@@ -229,6 +232,7 @@ function createServer(opts = {}) {
           closePasv();
           activeAddr = null;
           pasvServer = net.createServer((s) => {
+            s.on('error', () => {}); // a client may reset a data connection
             if (pasvWaiter) pasvWaiter(s);
             else pasvSock = s;
           });
@@ -275,6 +279,9 @@ if (require.main === module) {
   // FTP_FAKE_EVENTS=<file>: append every event as one JSON line (for tests that run the client in this process).
   const file = process.env.FTP_FAKE_EVENTS;
   const onEvent = file ? (e) => require('node:fs').appendFileSync(file, JSON.stringify(e) + '\n') : undefined;
-  const srv = createServer({ onEvent });
+  // FTP_FAKE_NLST='{"pattern":["name",...]}': NLST for that exact pattern returns these names (as odd servers do).
+  const forced = process.env.FTP_FAKE_NLST ? JSON.parse(process.env.FTP_FAKE_NLST) : null;
+  const nlstNames = forced ? (arg) => forced[arg] || [] : undefined;
+  const srv = createServer({ onEvent, nlstNames });
   srv.listen(port, '127.0.0.1', () => console.log(`fake FTP server on 127.0.0.1:${srv.address().port} (ftpuser / ftppass)`));
 }

@@ -6,8 +6,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { run } = require('../fsl-wasm/pkg/node/fsl_wasm.js');
+
+// mget and mput touch the local disk only below this folder. The FTP worker thread reads it from the
+// environment when it starts, so it has to be set before the first request.
+const fileRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsl-ftp-root-')));
+process.env.FSL_FILE_ROOT = fileRoot;
 const { install, request } = require('../ftp-client.cjs');
 
 console.log('Testing FTP client services...');
@@ -15,11 +20,12 @@ console.log('Testing FTP client services...');
 const FTP_USER = 'ftpuser';
 const FTP_PASS = 'ftppass';
 const eventsFile = path.join(os.tmpdir(), `fsl-ftp-events-${process.pid}.jsonl`);
+const forcedEventsFile = path.join(os.tmpdir(), `fsl-ftp-events-forced-${process.pid}.jsonl`);
 
-function startServer() {
-  fs.writeFileSync(eventsFile, '');
+function startServer(file = eventsFile, extraEnv = {}) {
+  fs.writeFileSync(file, '');
   const child = spawn(process.execPath, [path.join(__dirname, 'ftp-fake-server.cjs'), '0'], {
-    env: { ...process.env, FTP_FAKE_EVENTS: eventsFile },
+    env: { ...process.env, FTP_FAKE_EVENTS: file, ...extraEnv },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   return new Promise((resolve, reject) => {
@@ -31,9 +37,9 @@ function startServer() {
   });
 }
 
-function events() {
+function events(file = eventsFile) {
   return fs
-    .readFileSync(eventsFile, 'utf8')
+    .readFileSync(file, 'utf8')
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l));
@@ -92,6 +98,170 @@ function suite(port, mode) {
   const gone = call({ op: 'logout', sessionkey });
   assert.equal(gone.returnmsg, 'Not logged in');
   console.log(`ok - ftp logout (${mode})`);
+}
+
+/** mget and mput against the in-memory server; `dl` and `up` are folders below the file root. */
+function multiTests(port) {
+  const conn = { serverhost: '127.0.0.1', serverport: port, username: FTP_USER, password: FTP_PASS };
+  const sessionkey = call({ op: 'login', ...conn }).sessionkey;
+  const dl = path.join(fileRoot, 'dl');
+  const up = path.join(fileRoot, 'up');
+  fs.mkdirSync(dl);
+  fs.mkdirSync(up);
+  const mget = (extra) => call({ op: 'mget', sessionkey, localdir: dl, filenamepattern: '*', ...extra });
+  const mput = (extra) => call({ op: 'mput', sessionkey, localdir: up, filenamepattern: '*', ...extra });
+  const sentSince = (n) => events().slice(n).map((e) => e.command || `${e.transfer}:${e.path}`);
+
+  // --- mget ---
+  const raw = 'a\nb\r\nc\rd';
+  call({ op: 'put', sessionkey, remotefile: 'f1.dat', content: raw, transfermode: 'binary' });
+  call({ op: 'put', sessionkey, remotefile: 'f2.dat', content: 'xyz', transfermode: 'binary' });
+  call({ op: 'put', sessionkey, remotefile: 'g.txt', content: 'g', transfermode: 'binary' });
+  fs.writeFileSync(path.join(dl, 'f2.dat'), 'a much longer old content');
+  let mark = events().length;
+  let r = mget({ filenamepattern: '*.dat', transfermode: 'binary' });
+  assert.deepEqual(r.filenames, ['f1.dat', 'f2.dat']);
+  assert.equal(r.returncode, '226');
+  assert.equal(fs.readFileSync(path.join(dl, 'f1.dat'), 'latin1'), raw, 'binary mget keeps the bytes');
+  assert.equal(fs.readFileSync(path.join(dl, 'f2.dat'), 'utf8'), 'xyz', 'an existing file is replaced');
+  const cmds = sentSince(mark).filter((c) => !/^(PASV|PORT)/.test(c));
+  assert.deepEqual(cmds, ['TYPE I', 'NLST *.dat', 'RETR f1.dat', 'RETR f2.dat']);
+  assert.match(r.logmsg, /--> TYPE I/);
+
+  r = mget({ filenamepattern: '*.dat' });
+  const eol = os.EOL;
+  assert.equal(fs.readFileSync(path.join(dl, 'f1.dat'), 'latin1'), `a${eol}b${eol}c${eol}d`, 'ascii mget uses the local line break');
+
+  r = mget({ filenamepattern: 'nothing*' });
+  assert.deepEqual(r.filenames, []);
+  assert.equal(r.returnmsg, '226 Directory send OK.');
+  console.log('ok - mget binary, ascii, no match');
+
+  // Parameter checks: pattern, then directory, then session, then mode, all before the server hears of it.
+  assert.match(call({ op: 'mget' }).error.message, /\[ISS\.0086\.9196\] Missing Parameter: filenamepattern/);
+  assert.match(call({ op: 'mget', filenamepattern: '*' }).error.message, /\[ISS\.0086\.9196\] Missing Parameter: localdir/);
+  assert.match(call({ op: 'mget', filenamepattern: '*', localdir: dl }).error.message, /\[ISS\.0086\.9193\]/);
+  assert.match(call({ op: 'mput', filenamepattern: '*', localdir: dl, sessionkey: 'nope' }).error.message, /\[ISS\.0086\.9194\]/);
+  mark = events().length;
+  assert.match(mget({ transfermode: 'bogus' }).error.message, /\[ISS\.0086\.9197\] Invalid transfer mode/);
+  assert.match(mput({ transfermode: 'bogus' }).error.message, /\[ISS\.0086\.9197\] Invalid transfer mode/);
+  assert.equal(events().length, mark, 'a bad mode sends nothing');
+  assert.match(mget({ localdir: path.join(fileRoot, 'nope') }).error.message, /\[ISS\.0086\.9199\] .*nope is not a valid directory!/);
+  assert.match(mget({ localdir: path.join(dl, 'f1.dat') }).error.message, /\[ISS\.0086\.9199\]/);
+  assert.match(mget({ localdir: os.tmpdir() }).error.message, /\[ISS\.0086\.9263\].*canWritePaths/);
+  assert.match(mget({ localdir: 'dl' }).error.message, /\[ISS\.0086\.9263\].*canWritePaths/);
+  assert.match(mput({ localdir: os.tmpdir() }).error.message, /\[ISS\.0086\.9263\].*canReadPaths/);
+  assert.match(mput({ localdir: path.join(fileRoot, 'nope') }).error.message, /\[ISS\.0086\.9199\]/);
+  console.log('ok - mget and mput parameter and folder checks');
+
+  // The encoding stays on the session; a name the server does not know fails after NLST.
+  assert.match(mget({ encoding: 'zzz' }).error.message, /\[ISS\.0086\.9210\] User specified encoding 'zzz' does not match/);
+  assert.equal(call({ op: 'sessioninfo' }).sessioninfo[0].encoding, 'zzz');
+  assert.equal(mget({ encoding: 'UTF-8', filenamepattern: 'g*' }).returncode, '226');
+  assert.equal(call({ op: 'sessioninfo' }).sessioninfo[0].encoding, 'UTF8');
+  console.log('ok - mget encoding');
+
+  // --- mput ---
+  const text = { '.h.txt': 'hh', 'a(1).txt': 'p', 'a.txt': 'x\ny\n', 'B.txt': 'bb', 'c.dat': 'cc' };
+  for (const [name, body] of Object.entries(text)) fs.writeFileSync(path.join(up, name), body);
+  mark = events().length;
+  r = mput({ filenamepattern: '*.txt' });
+  assert.deepEqual(r.filenames, ['.h.txt', 'a(1).txt', 'a.txt', 'B.txt'], 'case-insensitive order, hidden files included');
+  assert.equal(r.returncode, '226');
+  const stors = events().slice(mark).filter((e) => e.transfer);
+  assert.deepEqual(stors.map((e) => e.path), ['/.h.txt', '/a(1).txt', '/a.txt', '/B.txt']);
+  assert.equal(stors[2].type, 'A');
+  assert.equal(stors[2].bytes, 'x\r\ny\r\n', 'ascii mput adds CR to every bare LF');
+  assert.deepEqual(mput({ filenamepattern: 'a(1).txt' }).filenames, ['a(1).txt'], 'brackets are literal');
+  assert.deepEqual(mput({ filenamepattern: '?.txt' }).filenames, ['a.txt', 'B.txt']);
+  assert.deepEqual(mput({ filenamepattern: '*.TXT' }).filenames, [], 'case matters');
+  r = mput({ filenamepattern: 'zz*' });
+  assert.deepEqual(r.filenames, []);
+  assert.equal(r.returnmsg, '200 Switching to ASCII mode.');
+  mark = events().length;
+  mput({ filenamepattern: 'a.txt', transfermode: 'binary', putunique: 'TRUE' });
+  const last = events().slice(mark);
+  assert.ok(last.some((e) => e.command === 'STOU a.txt'));
+  assert.equal(last.find((e) => e.transfer).bytes, 'x\ny\n', 'binary mput keeps the bytes');
+  console.log('ok - mput patterns, ascii, binary, putunique');
+
+  // A directory that matches fails with the file error, after the files before it went up.
+  fs.mkdirSync(path.join(up, 'sub.txt'));
+  mark = events().length;
+  assert.match(mput({ filenamepattern: '*.txt' }).error.message, /java\.io\.FileNotFoundException: .*sub\.txt \(Access is denied\)/);
+  const sent = sentSince(mark);
+  assert.ok(sent.includes('STOR:/B.txt'), 'the files before the directory went up');
+  assert.ok(!sent.includes('STOR sub.txt'), 'the directory itself is not sent');
+  fs.rmdirSync(path.join(up, 'sub.txt'));
+  assert.equal(call({ op: 'quote', sessionkey, string: 'NOOP' }).returncode, '200');
+  console.log('ok - mput with a directory');
+
+  // The same calls from a flow.
+  const flow = `service s (input { String sessionkey; String localdir; } output { String[] got; String sent; }) {
+    INVOKE pub.client.ftp:mget { input { copy sessionkey -> sessionkey; copy localdir -> localdir; set filenamepattern = "*.dat"; set transfermode = "binary"; } output { copy filenames -> got; } }
+    INVOKE pub.client.ftp:mput { input { copy sessionkey -> sessionkey; copy localdir -> localdir; set filenamepattern = "g.*"; } output { copy returncode -> sent; } }
+  }`;
+  fs.writeFileSync(path.join(dl, 'g.txt'), 'g');
+  const out = JSON.parse(run(flow, JSON.stringify({ sessionkey, localdir: dl }))).output;
+  assert.deepEqual(out.got, ['f1.dat', 'f2.dat']);
+  assert.equal(out.sent, '226');
+  console.log('ok - mget and mput from a flow');
+
+  call({ op: 'logout', sessionkey });
+}
+
+/** Names a server may return that lead out of the folder or cannot be written. */
+async function forcedNameTests() {
+  const { child, port } = await startServer(forcedEventsFile, {
+    FTP_FAKE_NLST: JSON.stringify({ esc: ['../evil.txt'], sub: ['sub/x.txt'], dir: ['d'], good: ['ok.txt'] }),
+  });
+  try {
+    const conn = { serverhost: '127.0.0.1', serverport: port, username: FTP_USER, password: FTP_PASS };
+    const sessionkey = call({ op: 'login', ...conn }).sessionkey;
+    const dl = path.join(fileRoot, 'dl2');
+    fs.mkdirSync(dl);
+    call({ op: 'quote', sessionkey, string: 'MKD sub' });
+    for (const name of ['evil.txt', 'sub/x.txt', 'd', 'ok.txt']) call({ op: 'put', sessionkey, remotefile: name, content: 'data' });
+    const mget = (pattern) => call({ op: 'mget', sessionkey, localdir: dl, filenamepattern: pattern });
+    const noop = () => assert.equal(call({ op: 'quote', sessionkey, string: 'NOOP' }).returncode, '200', 'the control connection is still in step');
+
+    assert.match(mget('esc').error.message, /\[ISS\.0086\.9263\].*canWritePaths/);
+    assert.ok(!fs.existsSync(path.join(fileRoot, 'evil.txt')), 'nothing is written outside the directory');
+    assert.ok(events(forcedEventsFile).some((e) => e.command === 'RETR ../evil.txt'));
+    noop();
+    assert.match(mget('sub').error.message, /java\.io\.FileNotFoundException: .*x\.txt \(The system cannot find the path specified\)/);
+    noop();
+    fs.mkdirSync(path.join(dl, 'd'));
+    assert.match(mget('dir').error.message, /java\.io\.FileNotFoundException: .*d \(Access is denied\)/);
+    noop();
+    assert.deepEqual(mget('good').filenames, ['ok.txt']);
+    assert.equal(fs.readFileSync(path.join(dl, 'ok.txt'), 'utf8'), 'data');
+    call({ op: 'logout', sessionkey });
+    console.log('ok - mget refuses names that leave the directory, local failures keep the session in step');
+  } finally {
+    child.kill();
+    fs.rmSync(forcedEventsFile, { force: true });
+  }
+}
+
+/** Without FSL_FILE_ROOT the two services are off (a child process, because the worker copies the environment). */
+function offTest(port) {
+  const env = { ...process.env };
+  delete env.FSL_FILE_ROOT;
+  const script = `
+    const { install, request } = require(${JSON.stringify(path.resolve(__dirname, '../ftp-client.cjs'))});
+    install(true);
+    const call = (r) => JSON.parse(request(JSON.stringify(r)));
+    const sessionkey = call({ op: 'login', serverhost: '127.0.0.1', serverport: '${port}', username: '${FTP_USER}', password: '${FTP_PASS}' }).sessionkey;
+    const base = { sessionkey, filenamepattern: '*', localdir: ${JSON.stringify(fileRoot)} };
+    console.log(JSON.stringify([call({ op: 'mget', ...base }), call({ op: 'mput', ...base })]));
+    process.exit(0);`;
+  const res = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(res.status, 0, res.stderr);
+  const [g, p] = JSON.parse(res.stdout.trim().split('\n').pop());
+  assert.match(g.error.message, /pub\.client\.ftp:mget is not available: the file host is off/);
+  assert.match(p.error.message, /pub\.client\.ftp:mput is not available: the file host is off/);
+  console.log('ok - mget and mput are off without FSL_FILE_ROOT');
 }
 
 async function main() {
@@ -160,10 +330,15 @@ async function main() {
       /ISS\.0086\.9193/
     );
     console.log('ok - ftp error checks');
+
+    multiTests(port);
+    offTest(port);
+    await forcedNameTests();
     console.log('All FTP tests passed successfully!');
   } finally {
     child.kill();
     fs.rmSync(eventsFile, { force: true });
+    fs.rmSync(fileRoot, { recursive: true, force: true });
   }
 }
 

@@ -23,6 +23,7 @@ const OUTPUTS: &[&str] = &[
     "dirlist",
     "islargefile",
     "sessioninfo",
+    "filenames",
 ];
 
 /// Dispatches an FTP service call.
@@ -40,6 +41,16 @@ pub fn call(name: &str, p: &mut Value) -> Res {
         "pub.client.ftp:append" => upload(p, "append", &["remotefile", "transfermode"]),
         "pub.client.ftp:delete" => session_op(p, "delete", &["remotefile"]),
         "pub.client.ftp:mdelete" => session_op(p, "mdelete", &["filenamepattern"]),
+        "pub.client.ftp:mget" => multi(
+            p,
+            "mget",
+            &["localdir", "filenamepattern", "transfermode", "encoding"],
+        ),
+        "pub.client.ftp:mput" => multi(
+            p,
+            "mput",
+            &["localdir", "filenamepattern", "transfermode", "putunique"],
+        ),
         "pub.client.ftp:rename" => session_op(p, "rename", &["oldname", "newname"]),
         "pub.client.ftp:quote" => session_op(p, "quote", &["string"]),
         "pub.client.ftp:sessioninfo" => host_call(p, "sessioninfo", Map::new()),
@@ -113,6 +124,18 @@ fn session_op(p: &mut Value, op: &str, fields: &[&str]) -> Res {
     let mut names = vec!["sessionkey"];
     names.extend_from_slice(fields);
     host_call(p, op, pick(p, &names))
+}
+
+/// `mget` and `mput`: the pattern and the local directory are checked before the session key.
+fn multi(p: &mut Value, op: &str, fields: &[&str]) -> Res {
+    for name in ["filenamepattern", "localdir"] {
+        if s(p, name).is_empty() {
+            return Err(FlowError::service(format!(
+                "[ISS.0086.9196] Missing Parameter: {name}"
+            )));
+        }
+    }
+    session_op(p, op, fields)
 }
 
 /// `put` and `append`: the body is text, or bytes sent as base64.
@@ -217,6 +240,23 @@ mod tests {
         let mut p = json!({});
         let err = call("pub.client.ftp:logout", &mut p).unwrap_err();
         assert!(err.to_string().contains("[ISS.0086.9193]"));
+    }
+
+    #[test]
+    fn mget_and_mput_check_pattern_then_directory_then_session() {
+        for name in ["pub.client.ftp:mget", "pub.client.ftp:mput"] {
+            let mut p = json!({});
+            let err = call(name, &mut p).unwrap_err();
+            assert!(err
+                .to_string()
+                .contains("[ISS.0086.9196] Missing Parameter: filenamepattern"));
+            let mut p = json!({ "filenamepattern": "*" });
+            let err = call(name, &mut p).unwrap_err();
+            assert!(err.to_string().contains("Missing Parameter: localdir"));
+            let mut p = json!({ "filenamepattern": "*", "localdir": "C:/x" });
+            let err = call(name, &mut p).unwrap_err();
+            assert!(err.to_string().contains("[ISS.0086.9193]"));
+        }
     }
 
     #[test]

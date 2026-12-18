@@ -1,0 +1,58 @@
+[
+    {
+        "name": "value, default html encoding and encode(none)",
+        "input": {
+            "$template": "Hello %value name%! %value x%|%value x encode(none)%",
+            "$values": { "name": "Ann", "x": "<&>" }
+        },
+        "expectedOutput": { "$txt": "Hello Ann! &lt;&amp;&gt;|<&>" }
+    },
+    {
+        "name": "ifvar, else, -notempty and equals",
+        "input": {
+            "$template": "%ifvar a%Y%else%N%endif%%ifvar zz%Y%else%N%endif%%ifvar e -notempty%Y%else%N%endif%%ifvar a equals(x)%Y%else%N%endif%",
+            "$values": { "a": "x", "e": "" }
+        },
+        "expectedOutput": { "$txt": "YNNY" }
+    },
+    {
+        "name": "loop over strings and over documents, $index, absolute path",
+        "input": {
+            "$template": "%loop arr%[%value%]%endloop%|%loop docs%[%value k%/%value /a%/%value $index%]%endloop%",
+            "$values": { "a": "1", "arr": ["x", "y"], "docs": [{ "k": "d0" }, { "k": "d1" }] }
+        },
+        "expectedOutput": { "$txt": "[x][y]|[d0/1/0][d1/1/1]" }
+    },
+    {
+        "name": "scope with an absolute path inside",
+        "input": {
+            "$template": "%scope d%[%value a%|%value /a%|%value m/a%]%endscope%",
+            "$values": { "a": "1", "d": { "a": "da", "m": { "a": "ma" } } }
+        },
+        "expectedOutput": { "$txt": "[da|1|ma]" }
+    },
+    {
+        "name": "switch and comment",
+        "input": {
+            "$template": "%switch a%%case 1%one%case 2%two%case%other%endswitch%%comment%hidden%endcomment%!",
+            "$values": { "a": "2" }
+        },
+        "expectedOutput": { "$txt": "two!" }
+    },
+    {
+        "name": "text that is not a tag stays",
+        "input": {
+            "$template": "100% sure %foo a% %%",
+            "$values": { "a": "1" }
+        },
+        "expectedOutput": { "$txt": "100% sure %foo a% %%" }
+    },
+    {
+        "name": "tag that changes the pipeline is refused",
+        "input": {
+            "$template": "%rename a b%",
+            "$values": { "a": "1" }
+        },
+        "expectedError": "not supported"
+    }
+]

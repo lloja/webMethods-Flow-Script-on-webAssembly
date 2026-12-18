@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { run, check, supportedServices, hasRegex, configureCaches, resetCaches } = require('../pkg/node/fsl_wasm.js');
+const { run, check, supportedServices, hasRegex, configureCaches, resetCaches, configureRestDescriptors } = require('../pkg/node/fsl_wasm.js');
 
 const examples = path.join(__dirname, '../../.bob/skills/wm-integration-skills/skills/flow/examples/basic');
 const flow = (rel) => fs.readFileSync(path.join(examples, rel), 'utf8');
@@ -18,8 +18,9 @@ function test(name, fn) {
 
 test('lists the supported services', () => {
   const names = supportedServices();
-  assert.equal(names.length, 249);
+  assert.equal(names.length, 268);
   assert.ok(names.includes('pub.math:addInts'));
+  assert.ok(names.includes('pub.security.util:createSecureString'));
   assert.ok(names.includes('pub.math:addObjects'));
   assert.ok(names.includes('pub.math:roundNumber'));
   assert.ok(names.includes('pub.date:dateTimeFormat'));
@@ -69,6 +70,12 @@ test('pub.cache keeps its contents between runs and needs declared caches', () =
   assert.throws(() => configureCaches('[]'), /cache configuration/);
   assert.throws(() => configureCaches('not json'), /not valid JSON/);
   configureCaches('{}');
+});
+
+test('configureRestDescriptors rejects bad input and accepts an empty set', () => {
+  assert.throws(() => configureRestDescriptors('not json'), /not valid JSON/);
+  assert.throws(() => configureRestDescriptors('[]'), /radName/);
+  configureRestDescriptors('{}');
 });
 
 test('pub.storage stores and retrieves in-memory documents in WebAssembly', () => {

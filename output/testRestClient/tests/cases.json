@@ -1,0 +1,67 @@
+[
+  {
+    "name": "an unknown radName",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "x:y", "httpMethod": "get", "path": "/items" },
+    "expectedOutput": { "error": "RAD not found." }
+  },
+  {
+    "name": "httpMethod is required",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "path": "/items" },
+    "expectedOutput": { "error": "HTTP Method not provided/found." }
+  },
+  {
+    "name": "httpMethod must be one of the seven methods",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "fetch", "path": "/items" },
+    "expectedOutput": { "error": "java.lang.IllegalArgumentException: No enum constant com.wm.lang.ns.rsd.RESTOperationType.FETCH" }
+  },
+  {
+    "name": "host is required",
+    "input": { "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/items" },
+    "expectedOutput": { "error": "[ISS.0086.9249] Missing Parameter: Hostname" }
+  },
+  {
+    "name": "scheme is required",
+    "input": { "host": "localhost:1", "radName": "shop:orders", "httpMethod": "get", "path": "/items" },
+    "expectedOutput": { "error": "Scheme HTTP/HTTPS required." }
+  },
+  {
+    "name": "an unknown scheme",
+    "input": { "host": "localhost:1", "scheme": "ftp", "radName": "shop:orders", "httpMethod": "get", "path": "/items" },
+    "expectedOutput": { "error": "java.lang.IllegalArgumentException: No enum constant io.swagger.models.Scheme.FTP" }
+  },
+  {
+    "name": "wss is refused",
+    "input": { "host": "localhost:1", "scheme": "wss", "radName": "shop:orders", "httpMethod": "get", "path": "/items" },
+    "expectedOutput": { "error": "scheme wss is not supported, pub.client:restClient speaks http and https" }
+  },
+  {
+    "name": "a path that the descriptor does not have",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/nope" },
+    "expectedOutput": { "error": "Operations not found for path: /nope" }
+  },
+  {
+    "name": "a method that the path does not have",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "post", "path": "/items/{id}" },
+    "expectedOutput": { "error": "405 POST Method Not Allowed for path: /items/{id}" }
+  },
+  {
+    "name": "a path parameter is required",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/items/{id}" },
+    "expectedOutput": { "error": "[ISS.0086.9249] Missing Parameter: id" }
+  },
+  {
+    "name": "basic auth needs a user name and a password",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/items", "authType": "basic" },
+    "expectedOutput": { "error": "[ISS.0086.9249] Missing Parameter: Username/Password" }
+  },
+  {
+    "name": "oauth2 auth needs a token",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/items", "authType": "oauth2" },
+    "expectedOutput": { "error": "[ISS.0086.9249] Missing Parameter: OAuth token" }
+  },
+  {
+    "name": "an unknown auth type",
+    "input": { "host": "localhost:1", "scheme": "http", "radName": "shop:orders", "httpMethod": "get", "path": "/items", "authType": "digest" },
+    "expectedOutput": { "error": "Wrong Authentication type provided" }
+  }
+]

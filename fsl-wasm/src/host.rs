@@ -1,4 +1,4 @@
-//! Randomness, clock, HTTP and SMTP, the things a pure interpreter cannot get on its own.
+//! Randomness, clock, HTTP, SMTP, FTP, LDAP and files, the things a pure interpreter cannot get on its own.
 //!
 //! In the WebAssembly build they come from the JavaScript host (`Math.random`, `Date.now`,
 //! `performance.now`, `globalThis.__fslHttpRequest` for `pub.client:http` and
@@ -84,6 +84,22 @@ mod imp {
         })
     }
 
+    #[wasm_bindgen]
+    extern "C" {
+        /// Set by the host that allows `pub.file:*`; it must catch its own failures and answer
+        /// with a JSON error. Calling it when not defined throws a `TypeError`.
+        #[wasm_bindgen(js_namespace = globalThis, js_name = __fslFileRequest, catch)]
+        fn js_file(request: &str) -> Result<String, JsValue>;
+    }
+
+    /// Asks the host for something `pub.file` needs (see `file.rs` for the JSON formats).
+    pub fn file_request(request: &str) -> Result<String, String> {
+        js_file(request).map_err(|e| {
+            e.as_string()
+                .unwrap_or_else(|| "this host has no file access".to_string())
+        })
+    }
+
     /// A number in `[0, 1)`.
     pub fn random_f64() -> f64 {
         js_random()
@@ -118,12 +134,29 @@ mod imp {
     /// What a test installs to answer `pub.client.ldap:*` requests.
     pub type LdapHook = Box<dyn Fn(&str) -> Result<String, String>>;
 
+    /// What a test installs to answer `pub.file:*` requests.
+    pub type FileHook = Box<dyn Fn(&str) -> Result<String, String>>;
+
     thread_local! {
         static STATE: Cell<u64> = const { Cell::new(0) };
         static HTTP_HOOK: RefCell<Option<HttpHook>> = const { RefCell::new(None) };
         static SMTP_HOOK: RefCell<Option<SmtpHook>> = const { RefCell::new(None) };
         static FTP_HOOK: RefCell<Option<FtpHook>> = const { RefCell::new(None) };
         static LDAP_HOOK: RefCell<Option<LdapHook>> = const { RefCell::new(None) };
+        static FILE_HOOK: RefCell<Option<FileHook>> = const { RefCell::new(None) };
+    }
+
+    /// Installs (or removes) the function that answers file requests on this thread.
+    pub fn set_file_hook(hook: Option<FileHook>) {
+        FILE_HOOK.with(|h| *h.borrow_mut() = hook);
+    }
+
+    /// Sends one file request through the test hook.
+    pub fn file_request(request: &str) -> Result<String, String> {
+        FILE_HOOK.with(|h| match h.borrow().as_ref() {
+            Some(hook) => hook(request),
+            None => Err("this host has no file access".to_string()),
+        })
     }
 
     /// Installs (or removes) the function that answers LDAP requests on this thread.
@@ -212,12 +245,13 @@ mod imp {
 }
 
 pub use imp::{
-    ftp_request, http_request, ldap_request, nano_time, now_millis, random_f64, smtp_request,
+    file_request, ftp_request, http_request, ldap_request, nano_time, now_millis, random_f64,
+    smtp_request,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use imp::{
-    set_ftp_hook, set_http_hook, set_ldap_hook, set_smtp_hook, FtpHook, HttpHook, LdapHook,
-    SmtpHook,
+    set_file_hook, set_ftp_hook, set_http_hook, set_ldap_hook, set_smtp_hook, FileHook, FtpHook,
+    HttpHook, LdapHook, SmtpHook,
 };
 
 /// `n` random bytes (32 bits are taken from each draw of the host generator).

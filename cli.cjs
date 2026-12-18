@@ -14,6 +14,7 @@ const { install: installHttpClient } = require('./http-client.cjs');
 const { install: installSmtpClient } = require('./smtp-client.cjs');
 const { install: installFtpClient } = require('./ftp-client.cjs');
 const { install: installLdapClient } = require('./ldap-client.cjs');
+const { install: installFileClient } = require('./file-client.cjs');
 
 let wasm;
 try {
@@ -23,7 +24,8 @@ try {
   process.exit(1);
 }
 
-const { run, check, supportedServices, hasRegex, configureCaches, resetCaches } = wasm;
+const { run, check, supportedServices, hasRegex, configureCaches, configureRestDescriptors, resetCaches } = wasm;
+const { listDescriptors, loadDescriptors } = require('./rad-loader.cjs');
 
 function printHelp() {
   console.log(`
@@ -42,10 +44,13 @@ Options:
   --trace             Enable step-by-step execution trace
   --raw               Print raw unformatted JSON output
   --caches <file>     Load cache configurations (defaults to ./caches.json if present)
+  --descriptors <dir> Swagger 2.0 files for pub.client:restClient (defaults to ./descriptors if present);
+                      descriptors/a/b.json is the radName "a:b"
   --no-http           Disallow pub.client:http (or set FSL_HTTP_CLIENT=0)
   --no-smtp           Disallow pub.client:smtp, which sends real mail (or set FSL_SMTP_CLIENT=0)
   --no-ftp            Disallow pub.client:ftp and pub.client.ftp:* (or set FSL_FTP_CLIENT=0)
   --no-ldap           Disallow pub.client.ldap:* (or set FSL_LDAP_CLIENT=0)
+  --file-root <dir>   Allow pub.file:* inside this folder only (or set FSL_FILE_ROOT); off without it
 
 Options of deploy and undeploy (the server must run with FSL_DEPLOY=1):
   --url <server>      Server address (default FSL_URL or http://localhost:3000)
@@ -160,6 +165,16 @@ function setupCaches(customPath) {
   }
 }
 
+function setupDescriptors(customDir) {
+  const dir = customDir || 'descriptors';
+  if (!listDescriptors(dir).length) return;
+  try {
+    configureRestDescriptors(loadDescriptors(dir));
+  } catch (e) {
+    console.warn(`Warning: Failed to load REST descriptors from ${dir}: ${e.message}`);
+  }
+}
+
 function main() {
   const args = process.argv.slice(2);
   if (!args.length || args.includes('-h') || args.includes('--help')) {
@@ -229,10 +244,12 @@ function main() {
     let trace = false;
     let raw = false;
     let customCaches = null;
+    let customDescriptors = null;
     let enableHttp = process.env.FSL_HTTP_CLIENT !== '0';
     let enableSmtp = process.env.FSL_SMTP_CLIENT !== '0';
     let enableFtp = process.env.FSL_FTP_CLIENT !== '0';
     let enableLdap = process.env.FSL_LDAP_CLIENT !== '0';
+    let fileRoot = process.env.FSL_FILE_ROOT || '';
 
     for (let i = 2; i < args.length; i++) {
       if (args[i] === '--trace') trace = true;
@@ -245,8 +262,11 @@ function main() {
       else if (args[i] === '--no-ldap') enableLdap = false;
       else if (args[i] === '--smtp') enableSmtp = true;
       else if (args[i] === '--no-smtp') enableSmtp = false;
+      else if (args[i] === '--file-root' && i + 1 < args.length) fileRoot = args[++i];
       else if (args[i] === '--caches' && i + 1 < args.length) {
         customCaches = args[++i];
+      } else if (args[i] === '--descriptors' && i + 1 < args.length) {
+        customDescriptors = args[++i];
       } else if (!inputArg && !args[i].startsWith('--')) {
         inputArg = args[i];
       }
@@ -264,10 +284,14 @@ function main() {
     if (enableLdap) {
       installLdapClient(true);
     }
+    if (fileRoot) {
+      installFileClient(fileRoot);
+    }
 
     try {
       const input = loadJsonOrText(inputArg);
       setupCaches(customCaches);
+      setupDescriptors(customDescriptors);
       const source = fs.readFileSync(flowPath, 'utf8');
       const options = trace ? '{"trace": true}' : undefined;
       const t0 = process.hrtime.bigint();

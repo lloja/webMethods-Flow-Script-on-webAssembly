@@ -10,6 +10,7 @@ pub mod compress;
 pub mod datetime;
 pub mod decimal;
 pub mod error;
+pub mod file;
 pub mod flowsvc;
 pub mod ftp;
 pub mod hash;
@@ -29,6 +30,8 @@ pub mod parser;
 pub mod pipeline;
 #[cfg(feature = "regex")]
 pub mod regex;
+pub mod report;
+pub mod restclient;
 pub mod services;
 pub mod smtp;
 pub mod storage;
@@ -146,6 +149,22 @@ pub fn configure_caches(config_json: &str) -> Result<(), JsError> {
         })?
     };
     cache::configure(&config).map_err(js_error)
+}
+
+/// Declares the REST API descriptors that `pub.client:restClient` uses:
+/// `{"<radName>": <Swagger 2.0 document>, ...}`. Replaces every earlier declaration.
+#[wasm_bindgen(js_name = configureRestDescriptors)]
+pub fn configure_rest_descriptors(config_json: &str) -> Result<(), JsError> {
+    let config: Value = if config_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(config_json).map_err(|e| {
+            JsError::new(&format!(
+                "ParseError: the REST descriptors are not valid JSON: {e}"
+            ))
+        })?
+    };
+    restclient::configure(&config).map_err(js_error)
 }
 
 /// Empties every cache and enables it again. The declarations stay.

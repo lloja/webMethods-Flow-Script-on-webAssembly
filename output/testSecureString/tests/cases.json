@@ -1,0 +1,41 @@
+[
+    {
+        "name": "create from String, convert to String, and destroy secure string",
+        "input": {
+            "stringInput": "myPassword123",
+            "returnAs": "string"
+        },
+        "expectedOutput": {
+            "stringOutput": "myPassword123"
+        }
+    },
+    {
+        "name": "create from bytes with UTF-8, convert to bytes, and destroy secure string",
+        "input": {
+            "bytesInput": [104, 101, 108, 108, 111],
+            "encoding": "UTF-8",
+            "returnAs": "bytes"
+        },
+        "expectedOutput": {
+            "bytesOutput": [104, 101, 108, 108, 111]
+        }
+    },
+    {
+        "name": "create from chars, convert to chars, and destroy secure string",
+        "input": {
+            "charsInput": ["a", "b", "c"],
+            "returnAs": "chars"
+        },
+        "expectedOutput": {
+            "charsOutput": ["a", "b", "c"]
+        }
+    },
+    {
+        "name": "convertSecureString with invalid returnAs fails",
+        "input": {
+            "stringInput": "secret",
+            "returnAs": "invalidMode"
+        },
+        "expectedError": "[ISS.0086.9250]"
+    }
+]

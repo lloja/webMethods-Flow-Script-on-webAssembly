@@ -65,7 +65,9 @@ jobs:
           node tests/http-test.cjs
           node tests/flows.cjs
           node tests/http-client-test.cjs
+          node tests/rest-client-test.cjs
           node tests/smtp-client-test.cjs
           node tests/sync-bridge-test.cjs
           node tests/ftp-client-test.cjs
           node tests/ldap-client-test.cjs
+          node tests/file-client-test.cjs

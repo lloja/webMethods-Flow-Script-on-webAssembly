@@ -1,0 +1,35 @@
+interface Common
+
+service testReport (
+    input {
+        String `$template`;
+        Document `$values`;
+    }
+    output {
+        String `$txt`;
+    }
+) {
+    INVOKE pub.report:runStringTemplate {
+        input {
+            mapSource {
+                String `$template`;
+                Document `$values`;
+            }
+            mapTarget {
+                String `$template`;
+                Document `$values`;
+            }
+            copy `$template` -> `$template`;
+            copy `$values` -> `$values`;
+        }
+        output {
+            mapSource {
+                String `$txt`;
+            }
+            mapTarget {
+                String `$txt`;
+            }
+            copy `$txt` -> `$txt`;
+        }
+    }
+}

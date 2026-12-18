@@ -232,10 +232,14 @@ pub const SUPPORTED: &[&str] = &[
     "pub.compress:decompressData",
     "pub.security:generateHashValue",
     "pub.security:generateSalt",
+    "pub.security.util:convertSecureString",
     "pub.security.util:createMessageDigest",
+    "pub.security.util:createSecureString",
+    "pub.security.util:destroySecureString",
     "pub.client:http",
     "pub.client:smtp",
     "pub.client:ftp",
+    "pub.client:restClient",
     "pub.client.ftp:append",
     "pub.client.ftp:cd",
     "pub.client.ftp:cdls",
@@ -246,6 +250,8 @@ pub const SUPPORTED: &[&str] = &[
     "pub.client.ftp:logout",
     "pub.client.ftp:ls",
     "pub.client.ftp:mdelete",
+    "pub.client.ftp:mget",
+    "pub.client.ftp:mput",
     "pub.client.ftp:put",
     "pub.client.ftp:quote",
     "pub.client.ftp:rename",
@@ -258,6 +264,19 @@ pub const SUPPORTED: &[&str] = &[
     "pub.client.ldap:rename",
     "pub.client.ldap:search",
     "pub.client.oauth:getExternalAccessToken",
+    "pub.file:bytesToFile",
+    "pub.file:checkFileExistence",
+    "pub.file:copyFile",
+    "pub.file:deleteFile",
+    "pub.file:getFile",
+    "pub.file:getFileProperties",
+    "pub.file:listFiles",
+    "pub.file:moveFile",
+    "pub.file:readerToFile",
+    "pub.file:streamToFile",
+    "pub.file:stringToFile",
+    "pub.report:runStringTemplate",
+    "pub.report:runStringTemplateOnPipe",
 ];
 
 pub(crate) type Res = Result<(), FlowError>;
@@ -1213,6 +1232,69 @@ fn dispatch(
                 textutil::bytes_to_value(&hash::digest(algorithm, &data)),
             )
         }
+        "pub.security.util:createSecureString" => {
+            let has_str = p.get("string").is_some_and(|v| !v.is_null());
+            let has_bytes = p.get("bytes").is_some_and(|v| !v.is_null());
+            let has_chars = p.get("chars").is_some_and(|v| !v.is_null());
+            let count = (has_str as usize) + (has_bytes as usize) + (has_chars as usize);
+            if count != 1 {
+                return Err(FlowError::service(
+                    "[ISS.0086.9248] You must specify only one of string, bytes, or chars.",
+                ));
+            }
+            let enc = opt(p, "encoding").unwrap_or_default();
+            let text = if has_str {
+                s(p, "string")
+            } else if has_bytes {
+                let raw_bytes = textutil::value_to_bytes(p.get("bytes").unwrap_or(&Value::Null))?;
+                textutil::decode_bytes(&raw_bytes, &enc)?
+            } else {
+                let chars_val = p.get("chars").unwrap();
+                match chars_val {
+                    Value::Array(arr) => arr.iter().map(to_text).collect::<String>(),
+                    other => to_text(other),
+                }
+            };
+            check_generated_size(text.len())?;
+            out(p, "secureString", text)
+        }
+        "pub.security.util:convertSecureString" => {
+            let Some(sec) = opt(p, "secureString") else {
+                return Err(FlowError::service(
+                    "[ISS.0086.9249] Missing Parameter: secureString",
+                ));
+            };
+            let ret = s(p, "returnAs").trim().to_ascii_lowercase();
+            if ret.is_empty() {
+                return Err(FlowError::service(
+                    "[ISS.0086.9249] Missing Parameter: returnAs",
+                ));
+            }
+            match ret.as_str() {
+                "string" => out(p, "string", sec),
+                "bytes" | "byte[]" => set(p, "bytes", textutil::bytes_to_value(sec.as_bytes())),
+                "chars" | "char[]" => {
+                    let chars: Vec<Value> =
+                        sec.chars().map(|c| Value::String(c.to_string())).collect();
+                    set(p, "chars", Value::Array(chars))
+                }
+                _ => Err(FlowError::service(format!(
+                    "[ISS.0086.9250] Invalid returnAs parameter: {}",
+                    s(p, "returnAs")
+                ))),
+            }
+        }
+        "pub.security.util:destroySecureString" => {
+            if opt(p, "secureString").is_none() {
+                return Err(FlowError::service(
+                    "[ISS.0086.9249] Missing Parameter: secureString",
+                ));
+            }
+            if let Some(obj) = p.as_object_mut() {
+                obj.remove("secureString");
+            }
+            Ok(())
+        }
         // ----- pub.date, pub.hashtable, pub.document, pub.storage: own modules -------------
         n if n.starts_with("pub.date:") => datetime::call(n, p),
         n if n.starts_with("pub.datetime:") => javatime::call(n, p),
@@ -1228,10 +1310,13 @@ fn dispatch(
         n if n.starts_with("pub.compress:") => crate::compress::call(n, p),
         "pub.client:smtp" => crate::smtp::call(name, p),
         "pub.client:ftp" => crate::ftp::call(name, p),
+        "pub.client:restClient" => crate::restclient::call(name, p),
         n if n.starts_with("pub.client.ftp:") => crate::ftp::call(n, p),
         n if n.starts_with("pub.client.ldap:") => crate::ldap::call(n, p),
         n if n.starts_with("pub.client:") => crate::http::call(n, p),
         n if n.starts_with("pub.client.oauth:") => crate::oauth::call(n, p),
+        n if n.starts_with("pub.file:") => crate::file::call(n, p),
+        n if n.starts_with("pub.report:") => crate::report::call(n, p),
 
         other => Err(FlowError::service(format!("{other} has no implementation"))),
     }
@@ -2544,5 +2629,153 @@ mod tests {
             message(json!({"algorithm": "SHA-256", "inputAsStream": {"stream": 1}}))
                 .contains("not supported")
         );
+    }
+
+    #[test]
+    fn secure_string_lifecycle() {
+        // create from string
+        let mut p = json!({"string": "secret123"});
+        dispatch(
+            "pub.security.util:createSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p["secureString"], "secret123");
+
+        // convert to string
+        p["returnAs"] = json!("String");
+        dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p["string"], "secret123");
+
+        // convert to bytes
+        p["returnAs"] = json!("bytes");
+        dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p["bytes"], json!([115, 101, 99, 114, 101, 116, 49, 50, 51]));
+
+        // convert to chars
+        p["returnAs"] = json!("chars");
+        dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            p["chars"],
+            json!(["s", "e", "c", "r", "e", "t", "1", "2", "3"])
+        );
+
+        // destroy
+        dispatch(
+            "pub.security.util:destroySecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(p.get("secureString").is_none());
+
+        // create from bytes with encoding
+        let mut p = json!({"bytes": [104, 101, 121], "encoding": "UTF-8"});
+        dispatch(
+            "pub.security.util:createSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p["secureString"], "hey");
+
+        // create from chars
+        let mut p = json!({"chars": ["h", "i"]});
+        dispatch(
+            "pub.security.util:createSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(p["secureString"], "hi");
+
+        // errors: none specified
+        let mut p = json!({});
+        let err = dispatch(
+            "pub.security.util:createSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9248]"));
+
+        // errors: multiple specified
+        let mut p = json!({"string": "a", "bytes": [97]});
+        let err = dispatch(
+            "pub.security.util:createSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9248]"));
+
+        // convert error: missing secureString
+        let mut p = json!({"returnAs": "string"});
+        let err = dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9249]"));
+
+        // convert error: missing returnAs
+        let mut p = json!({"secureString": "abc"});
+        let err = dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9249]"));
+
+        // convert error: invalid returnAs
+        let mut p = json!({"secureString": "abc", "returnAs": "nope"});
+        let err = dispatch(
+            "pub.security.util:convertSecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9250]"));
+
+        // destroy error: missing secureString
+        let mut p = json!({});
+        let err = dispatch(
+            "pub.security.util:destroySecureString",
+            &mut p,
+            None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("[ISS.0086.9249]"));
     }
 }

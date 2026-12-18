@@ -1,0 +1,157 @@
+interface Common
+
+service testRestClient (
+    input {
+        String host;
+        String scheme;
+        String radName;
+        String httpMethod;
+        String path;
+        String basePath;
+        String consumes;
+        String timeout;
+        String pathId;
+        String queryA;
+        String queryB;
+        String headerX;
+        String bodyName;
+        String bodyQty;
+        String authType;
+        String username;
+        String password;
+        String token;
+    }
+    output {
+        String code;
+        String phrase;
+        String responseJson;
+        String error;
+    }
+) {
+    TRY {
+        INVOKE pub.client:restClient {
+            validateInput: false
+            validateOutput: false
+            input {
+                mapSource {
+                    String host;
+                    String scheme;
+                    String radName;
+                    String httpMethod;
+                    String path;
+                    String basePath;
+                    String consumes;
+                    String timeout;
+                    String pathId;
+                    String queryA;
+                    String queryB;
+                    String headerX;
+                    String bodyName;
+                    String bodyQty;
+                    String authType;
+                    String username;
+                    String password;
+                    String token;
+                }
+                mapTarget {
+                    String host;
+                    String scheme;
+                    String radName;
+                    String httpMethod;
+                    String path;
+                    String basePath;
+                    String consumes;
+                    String timeout;
+                    record params {
+                        record path {
+                            String id;
+                        };
+                        record query {
+                            String a;
+                            String b;
+                        };
+                        record header {
+                            String `X-Test`;
+                        };
+                    };
+                    record body {
+                        String name;
+                        String qty;
+                    };
+                    record auth {
+                        String `type`;
+                        String username;
+                        String password;
+                        String token;
+                    };
+                }
+                copy host -> host;
+                copy scheme -> scheme;
+                copy radName -> radName;
+                copy httpMethod -> httpMethod;
+                copy path -> path;
+                copy basePath -> basePath;
+                copy consumes -> consumes;
+                copy timeout -> timeout;
+                copy pathId -> params/path/id;
+                copy queryA -> params/query/a;
+                copy queryB -> params/query/b;
+                copy headerX -> params/header/`X-Test`;
+                copy bodyName -> body/name;
+                copy bodyQty -> body/qty;
+                copy authType -> auth/`type`;
+                copy username -> auth/username;
+                copy password -> auth/password;
+                copy token -> auth/token;
+            }
+            output {
+                mapSource {
+                    String code;
+                    String phrase;
+                    Object response;
+                }
+                mapTarget {
+                    String code;
+                    String phrase;
+                    Object response;
+                }
+                copy code -> code;
+                copy phrase -> phrase;
+                copy response -> response;
+            }
+        }
+        INVOKE pub.json:documentToJSONString {
+            input {
+                mapSource {
+                    Object response;
+                }
+                mapTarget {
+                    Object document;
+                }
+                copy response -> document;
+            }
+            output {
+                mapSource {
+                    String jsonString;
+                }
+                mapTarget {
+                    String responseJson;
+                }
+                copy jsonString -> responseJson;
+            }
+        }
+    }
+    CATCH {
+        INVOKE pub.flow:getLastFailureCaught {
+            output {
+                mapSource {
+                    String failureMessage;
+                }
+                mapTarget {
+                    String error;
+                }
+                copy failureMessage -> error;
+            }
+        }
+    }
+}

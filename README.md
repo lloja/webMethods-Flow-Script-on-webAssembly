@@ -5,7 +5,7 @@ Server.
 
 `fsl-wasm` is an interpreter for a subset of FSL, written in Rust and compiled to WebAssembly. It
 reads `.flow` source text at run time and executes it against a JSON pipeline, so one `.wasm` file
-(about 1,300 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
+(about 1,370 KB) runs any flow in the supported subset. Around it sit a small HTTP server that
 publishes flows as REST endpoints, and a browser playground.
 
 > **Status.** This is an independent project and an interpreter, not a webMethods product. Behaviour
@@ -36,8 +36,8 @@ publishes flows as REST endpoints, and a browser playground.
 | Area | Coverage |
 |---|---|
 | Steps | `MAP`, `MAPFOREACH`, `INVOKE`, `TRANSFORM`, `SEQUENCE`, `BRANCH`, `IF` / `ELSEIF` / `ELSE`, `SWITCH` / `CASE`, `LOOP`, `REPEAT`, `WHILE`, `DO` / `UNTIL`, `TRY` / `CATCH` / `FINALLY`, `EXIT`, `BREAK`, `CONTINUE` |
-| Services | 249 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (1), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.datetime` (2), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.synchronization.xref` (6), `pub.synchronization.latch` (3), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp` (14) and `pub.client.ldap` (7) (25, Node only, see below) |
-| Not supported | Adapters, the other `pub.client` services, JDBC, JMS, files and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
+| Services | 268 `pub.*` services: `pub.compress` (2), `pub.security` (2), `pub.security.util` (4), `pub.string` (32), `pub.math` (22), `pub.date` (13), `pub.datetime` (2), `pub.xml` (6), `pub.xmldata` (7), `pub.mime` (13), `pub.json` (9), `pub.document` (11), `pub.list` (8), `pub.hashtable` (7), `pub.flow` (24), `pub.utils` (2), `pub.io` (15), `pub.storage` (14), `pub.report` (2: `runStringTemplate`, `runStringTemplateOnPipe`), `pub.synchronization.xref` (6), `pub.synchronization.latch` (3), `pub.cache` / `pub.cache.admin` / `pub.cache.atomic` / `pub.cache.bulk` / `pub.cache.lock` (25), `pub.client:http`, `pub.client:restClient`, `pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp` (16), `pub.client.ldap` (7) (28, Node only, see below) and `pub.file` (11, Node only, off until you name a folder, see below) |
+| Not supported | Adapters, the other `pub.client` services, JDBC, JMS and any other service that needs host I/O or a server connection; `copy-if-disabled`; parallel `LOOP`; `INVOKE` inside a `MAPFOREACH` body |
 | Optional | Regular expressions for `useRegex` (`./build.ps1 -Regex`; larger module) |
 
 A flow that calls anything outside this list fails with
@@ -191,6 +191,25 @@ Keeping your own flows:
   import and the page lists the errors. When the bundle holds no `caches` for a flow, an existing
   `tests/caches.json` of that flow stays as it is.
 
+**When to use a bundle.** Use Export All and Import Bundle when you move or keep a whole set of flows, not one:
+
+- to move the flows from one server to another (laptop to a container, dev to test): export on the source, import on the target;
+- to back up the flows of a container whose `output/` is not mounted (they are lost when the container is removed), and to restore them;
+- to share several flows together with their test cases, so the other person can run them from the Tests tab;
+- to fill a fresh server with a known set of flows.
+
+For one flow, Deploy is simpler.
+
+**How to test a bundle.** The automated check is `node tests/http-test.cjs` (check 11 covers export and import: all or nothing, 409 on a name clash, overwrite, token and origin; `node tests/playground-test.cjs` also clicks the buttons in a headless browser). By hand:
+
+1. Start the server with `$env:FSL_DEPLOY='1'; node server.cjs` and open the playground.
+2. Click **Export All** and keep the downloaded `fsl-bundle.json`.
+3. Rename a flow inside the file (the `name` and the service name in its FSL text), or remove that folder from `output/`, so there is something to import.
+4. Click **Import Bundle**, pick the file and confirm the question. The page says `Imported N flows: ...` and the folders appear under `output/`.
+5. Try the failures: import the same file again (the page asks before replacing); break the syntax of one flow in the file and import it (nothing at all is written, and the errors are listed); start the server without `FSL_DEPLOY=1` (the button is disabled and its tooltip says why).
+
+Without the browser, `POST /import` takes the same file: `Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/import?overwrite=true' -ContentType 'application/json' -Body (Get-Content fsl-bundle.json -Raw)`; add `-Headers @{ Authorization = 'Bearer <token>' }` when `FSL_DEPLOY_TOKEN` is set.
+
 Security of `FSL_DEPLOY=1`: any client that can reach the port can add, replace or remove a flow, and a flow can
 call the `pub.client` services (HTTP, SMTP, FTP, LDAP) from the server machine. The server refuses a deploy or
 undeploy request whose `Origin` is another site, so a web page elsewhere cannot use your browser to do it.
@@ -229,6 +248,7 @@ state from `GET /health` when it loads, so reload the page afterwards.
 | `pub.client:smtp` | `FSL_SMTP_CLIENT=0` | on | Set to `0` to turn real mail sending off. |
 | `pub.client:ftp`, `pub.client.ftp:*` | `FSL_FTP_CLIENT=0` | on | Set to `0` to turn the FTP host off. |
 | `pub.client.ldap:*` | `FSL_LDAP_CLIENT=0` | on | Set to `0` to turn the LDAP host off. |
+| `pub.file:*` | `FSL_FILE_ROOT=<folder>` | **off** | Names the one folder the flows may read and write (see below). |
 | Cross-origin reads | `FSL_CORS_ORIGIN` | any origin | `none`, or a comma list of origins (see above). |
 | Request log | `FSL_LOG_LEVEL` | `silent` | `info` or `debug` (see above). |
 | Port | `PORT` | `3000` | The port the server listens on. |
@@ -246,7 +266,7 @@ In Docker pass them with `-e`, for example `docker run -p 3000:3000 -e FSL_DEPLO
 which is why a restart is needed.
 
 The page runs the WebAssembly module in the browser, so the services that need a Node host
-(`pub.client:http`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp:*`, `pub.client.ldap:*` and the OAuth
+(`pub.client:http`, `pub.client:smtp`, `pub.client:ftp`, `pub.client.ftp:*`, `pub.client.ldap:*`, `pub.file:*` and the OAuth
 service) fail there. Run those flows with `node server.cjs` (`/invoke/<ServiceName>`) or `cli.cjs`. The services that live
 inside the module work as usual. The page is
 [`playground/index.html`](playground/index.html); to add a sample, add a `script.sample` block there, because
@@ -274,6 +294,10 @@ rules apply. It supports the `authorization_code` and `refresh_token` grants, th
 Integration Server 11.1 that was probed accepts (`client_credentials` gives `Grant Type cannot be
 null`). Other `pub.client` services, such as `pub.client:soapHTTP`, are refused.
 
+### REST client (`pub.client:restClient`)
+
+`pub.client:restClient` calls an operation of a consumer REST API descriptor (RAD) through `pub.client:http`, so it needs the same host. Integration Server keeps one descriptor per `radName` in its namespace; this runtime has no namespace, so you give it the descriptors as Swagger 2.0 files: `descriptors/shop/orders.json` is the `radName` `shop:orders`, and `descriptors/orders.json` is `orders`. `server.cjs` and `cli.cjs run` read `./descriptors` and read it again when a file changes (`cli.cjs run --descriptors <dir>` names another folder); test flows use `output/<ServiceName>/tests/descriptors/`. In JavaScript, `configureRestDescriptors(json)` takes `{"<radName>": <Swagger document>, ...}`. Without the descriptor the service fails with `RAD not found.`. The rules (query and path encoding, `auth`, JSON body and response typing, errors) follow an Integration Server 11.1 that was probed; they are in the header comment of [`fsl-wasm/src/restclient.rs`](fsl-wasm/src/restclient.rs) and in `supported-subset.md`. XML bodies and responses, `ws` and `wss`, and `Content-Encoding` on a request are refused.
+
 ### SMTP client (`pub.client:smtp`)
 
 `pub.client:smtp` sends one plain-text mail and has its own host, [`smtp-client.cjs`](smtp-client.cjs).
@@ -289,21 +313,26 @@ process; 60 s per step).
 
 ### FTP client (`pub.client:ftp`, `pub.client.ftp:*`)
 
-The 15 FTP services (`pub.client:ftp`, and `login`, `logout`, `cd`, `cdls`, `ls`, `dir`, `get`, `put`,
-`append`, `delete`, `mdelete`, `rename`, `quote`, `sessioninfo` of `pub.client.ftp`) have their own host,
+The 17 FTP services (`pub.client:ftp`, and `login`, `logout`, `cd`, `cdls`, `ls`, `dir`, `get`, `put`,
+`append`, `delete`, `mdelete`, `mget`, `mput`, `rename`, `quote`, `sessioninfo` of `pub.client.ftp`) have their own host,
 [`ftp-client.cjs`](ftp-client.cjs). A login keeps its control connection open between flow steps, so the
 host runs in a worker thread ([`sync-bridge.cjs`](sync-bridge.cjs)) that the caller waits for, and the
 `sessionkey` from `login` is the handle. It is enabled by default in Node (disable with `FSL_FTP_CLIENT=0` or
 `cli.cjs --no-ftp`), so **a flow can reach any FTP server the machine can reach**; without the host (the
 browser playground) the services fail. As on Integration Server, a data connection is active (`PORT`) when
 `transfertype` is absent or `active`, and passive (`PASV`) for any other value, so set `transfertype` to
-`passive` for a server behind NAT or a relay. `mget`, `mput` and the two `*CompletedNotification` document
-types are not provided. The behaviour (check order, error texts, command sequence, ASCII line-ending rule,
-logs) was probed against a real Integration Server 11.1 with a differential harness on 2026-12-15, running the same calls against both and using
+`passive` for a server behind NAT or a relay. The two `*CompletedNotification` document types are not
+provided. `mget` and `mput` read and write the local disk, so they are **off until `FSL_FILE_ROOT` names a
+folder** (or `cli.cjs --file-root <folder>`, the same switch as for `pub.file`); `localdir` must then be an
+absolute path inside that folder, and an `mget` name that would climb out of `localdir` is refused. Without
+the folder they fail with `pub.client.ftp:mget is not available`. The behaviour (check order, error texts, command sequence, ASCII line-ending rule,
+logs) was probed against a real Integration Server 11.1 with a differential harness on 2026-12-15 (and
+`mget`, `mput` and the session `encoding` on 2026-12-17), running the same calls against both and using
 `tests/ftp-fake-server.cjs` as the FTP server. Known differences: a repeated `login` always reuses the
 one session (Integration Server alternates between two sessions per host, port and user), a one-shot
 `pub.client:ftp` leaves other sessions alone, and a `get` of a very large file does not return a
-`contentstream`. Tests: `tests/ftp-client-test.cjs` (17 checks, starts the fake server itself). See the
+`contentstream`. For `mget` and `mput` a relative `localdir` is refused (the server resolves it against its
+own folder), and `mget` in ASCII mode writes the line break of the machine that runs the host. Tests: `tests/ftp-client-test.cjs` (starts the fake server itself). See the
 header of [`fsl-wasm/src/ftp.rs`](fsl-wasm/src/ftp.rs).
 
 ### LDAP client (`pub.client.ldap:*`)
@@ -317,6 +346,20 @@ are refused. The checks and error texts (JNDI style) follow an Integration Serve
 rules are in the header comment of [`fsl-wasm/src/ldap.rs`](fsl-wasm/src/ldap.rs). `tests/ldap-client-test.cjs`
 (7 checks) runs the protocol part only when an LDAP server answers on `127.0.0.1:1389` (the `osixia/openldap`
 container described in the test); otherwise it prints `skipped`.
+
+### Files (`pub.file:*`)
+
+`stringToFile`, `bytesToFile`, `streamToFile`, `readerToFile`, `getFile`, `checkFileExistence`,
+`getFileProperties`, `listFiles`, `copyFile`, `moveFile` and `deleteFile` use the host
+[`file-client.cjs`](file-client.cjs). Unlike the network hosts it is **off by default**, because a flow
+that can call `pub.file` could read or delete any file the process can reach. Turn it on by naming one
+folder: `FSL_FILE_ROOT=<folder>` (or `cli.cjs --file-root <folder>`). Every path must then be absolute and
+inside that folder (links are resolved first); anything else fails with the Integration Server text for a
+path outside `watt.server.file.can*Paths`. Without the folder, and in the browser playground, the services
+fail with `pub.file is not available`. A file bigger than 8,000,000 bytes is refused. The error texts and
+the rules (empty inputs, existing targets, encodings, `loadAs`) follow an Integration Server 11.1 that
+was probed on 2026-12-17; they are in the header comment of [`fsl-wasm/src/file.rs`](fsl-wasm/src/file.rs).
+Tests: `node tests/file-client-test.cjs` (17 checks, uses a temporary folder).
 
 A `Dockerfile` (Node 22 Alpine) packages the server, playground, flows and the built `pkg/`; run
 `./build.ps1` first. Podman builds the same file: `podman build -t fsl-wasm .`, then `podman run -p 3000:3000 fsl-wasm`.
@@ -335,6 +378,8 @@ Deploy from the playground is off in the image. To turn it on add `-e FSL_DEPLOY
 | [`http-client.cjs`](http-client.cjs) | Node host for `pub.client:http` (enabled by default in Node) |
 | [`smtp-client.cjs`](smtp-client.cjs) | Node host for `pub.client:smtp` (enabled by default in Node) |
 | [`ftp-client.cjs`](ftp-client.cjs), [`ldap-client.cjs`](ldap-client.cjs) | Node hosts for `pub.client:ftp` / `pub.client.ftp:*` and `pub.client.ldap:*` (enabled by default in Node) |
+| [`file-client.cjs`](file-client.cjs) | Node host for `pub.file:*` (off unless `FSL_FILE_ROOT` names a folder) |
+| [`rad-loader.cjs`](rad-loader.cjs) | Reads the Swagger 2.0 files of `descriptors/` for `pub.client:restClient` |
 | [`sync-bridge.cjs`](sync-bridge.cjs) | Worker thread that keeps the FTP and LDAP connections open between flow steps |
 | [`tests/`](tests/) | Node test scripts for the HTTP server and for the flows in `output/` |
 
@@ -352,12 +397,17 @@ node tests/http-test.cjs     # checks against server.cjs (port 3333)
 node tests/flows.cjs         # cases of output/<ServiceName>/tests/cases.json
 node tests/http-client-test.cjs   # pub.client:http against a local echo server
 node tests/smtp-client-test.cjs   # pub.client:smtp against a fake SMTP server
+node tests/rest-client-test.cjs   # pub.client:restClient and rad-loader against a local echo server
 node tests/sync-bridge-test.cjs   # the worker bridge
 node tests/ftp-client-test.cjs    # 17 checks; starts tests/ftp-fake-server.cjs itself
 node tests/ldap-client-test.cjs   # protocol part needs an LDAP server on 127.0.0.1:1389, else skipped
+node tests/file-client-test.cjs   # 17 checks; uses a temporary folder
+node tests/playground-test.cjs    # the playground in headless Edge or Chrome; skipped when none is found
 ```
 
-Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`. A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the formatter, clippy and the tests above that do not need the code-generation skill.
+Rebuild with `./build.ps1` after any change in `fsl-wasm/src`; the Node tests load `pkg/node`. A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the formatter, clippy and the tests above that do not need the code-generation skill, except `playground-test.cjs`.
+
+`tests/playground-test.cjs` starts `server.cjs` three times (deploy off, `FSL_DEPLOY=1`, and with `FSL_DEPLOY_TOKEN`) and drives the page over the DevTools protocol: the greyed-out buttons and their tooltips, Deploy, Undeploy, Export All, Import Bundle (replace, cancel, all or nothing) and the token prompt. It needs `pkg/web` (run `./build.ps1`) and finds Edge or Chrome itself; set `FSL_BROWSER` to a browser path to use another. The flows it deploys are named `zzPg*` and are removed from `output/` when it ends.
 
 `cargo test --test examples`, `cargo test --test fuzz` and the playground samples in
 `tests/smoke.cjs` read example flows and the service catalog from a code-generation skill that
@@ -369,16 +419,15 @@ webMethods flow services are often called easy to build and hard to move. FSL on
 settle that, but this project gives some numbers and a way to ask the question.
 
 **The catalog.** The service catalog bundled with the code generator lists 735 built-in services in
-96 packages. This runtime implements 249 of them (34%). Those 224 are the ones that work on data
+96 packages. This runtime implements 268 of them (36%). Those 229 are the ones that work on data
 inside one process: strings, maths, dates, lists, documents, JSON, XML, MIME, flow control, hashing,
-and in-memory storage, caches, cross-references and latches; the other 25 are `pub.client:http`,
-`pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp` and the `pub.client.ftp` (14) and `pub.client.ldap` (7) services, which need a Node host. The other 486 depend on the server: events (44), SOAP handlers and utilities
+and in-memory storage, caches, cross-references and latches; the other 39 are `pub.client:http`, `pub.client:restClient`,
+`pub.client.oauth:getExternalAccessToken`, `pub.client:smtp`, `pub.client:ftp`, the `pub.client.ftp` (16) and `pub.client.ldap` (7) services and the 11 `pub.file` services, which need a Node host. The other 467 depend on the server: events (44), SOAP handlers and utilities
 (65), triggers, the scheduler, JMS, SFTP, packages, the vault, and so on. Rounded, about
 three quarters of the catalog is server-bound and one quarter is portable, so "80/20" is a fair
 first description of the catalog by count. A few of the remaining services, such as the rest of
 `pub.security` (encryption, signing), could be ported with host libraries. Here they are left out to
-keep the module small. Of `pub.security`, only `generateHashValue`, `generateSalt` and `pub.security.util:createMessageDigest` are implemented (MD2, MD5, SHA-1, SHA-2
-family, SHA-3, with salt).
+keep the module small. Of `pub.security` and `pub.security.util`, `generateHashValue`, `generateSalt`, `createMessageDigest`, `createSecureString`, `convertSecureString` and `destroySecureString` are implemented.
 
 **The services people write.** This part is a hypothesis, not a measurement. Most calls in a typical
 service are the portable kind: string handling, branching, loops, list and document work, and `MAP`
@@ -437,5 +486,5 @@ need only a few replacements, and how many are bound to the platform.
 - [`playground/index.html`](playground/index.html): the playground page; the steps in "Using the playground" were taken from its markup and script.
 - [`server.cjs`](server.cjs) and [`tests/http-test.cjs`](tests/http-test.cjs): the `POST /deploy`, `DELETE /deploy/<ServiceName>` and `FSL_DEPLOY_TOKEN` rules (limits, status codes, `FSL_DEPLOY`) were taken from the code. The playground save, download, open and deploy behaviour was tested in headless Edge; no external source was used.
 - [wasm-bindgen](https://github.com/rustwasm/wasm-bindgen): generates the JavaScript bindings for the WebAssembly module.
-- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 249 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
+- `wm-service-catalog/_index.yaml` (in the code-generation skill, not published here): the 735 services in 96 packages counted in the portability section, compared with the 268 in `SUPPORTED` in `fsl-wasm/src/services.rs`. The usage argument (80% of user services, 20% of them platform-bound) is reasoning, not measured data.
 - Counts, routes and commands in this file were taken from the project's own files and from test runs on Windows with Rust (stable, MSVC) and Node.js v24.
